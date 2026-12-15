@@ -1,0 +1,6 @@
+{
+  "name": "Absensi Guru — PP DWK 3 Gebangan",
+  "description": "Sistem absensi guru, kalender kehadiran, rekap honor pengganti, impor CSV Canva Sheet, dan kirim rekap grup WhatsApp via WAHA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
