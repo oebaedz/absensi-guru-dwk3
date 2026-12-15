@@ -22,7 +22,7 @@ import type {
   TeacherKind,
   WahaGroupSettings,
 } from './types/attendance.ts';
-import { api, setAuthToken } from './utils/api.ts';
+import { api, setAuthToken, setUnauthorizedHandler } from './utils/api.ts';
 import { formatIndonesianDate } from './utils/formatters.ts';
 
 type NavTab = 'absensi' | 'kalender' | 'laporan' | 'jadwal' | 'pengaturan';
@@ -81,8 +81,23 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setAuthLocked(true);
+      setData(null);
+      setPinError('Sesi berakhir atau PIN telah berubah. Silakan masuk kembali.');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  useEffect(() => {
     loadBootstrap();
   }, [loadBootstrap]);
+
+  useEffect(() => {
+    if (!data?.settings?.institution) return;
+    const { name, subtitle } = data.settings.institution;
+    document.title = subtitle ? `${name} — ${subtitle}` : name;
+  }, [data?.settings?.institution]);
 
   async function handlePinSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -108,7 +123,7 @@ export default function App() {
             Masukkan PIN Admin
           </h1>
           <p className="mt-1 text-center text-xs text-[#4B6B5C]">
-            Mode production aktif. Masukkan PIN untuk mengelola absensi dan grup WhatsApp.
+            Masukkan PIN Admin untuk membuka akses absensi dan pengiriman WhatsApp.
           </p>
           <form onSubmit={handlePinSubmit} className="mt-4 space-y-3">
             <input
@@ -222,6 +237,21 @@ export default function App() {
             <p className="mt-0.5 tabular-nums">
               {data.attendances.length} sesi · {data.schedules.length} kelas
             </p>
+            {data.meta.pinEnabled && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthToken(null);
+                  setPinError('');
+                  setAuthLocked(true);
+                  setData(null);
+                }}
+                className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-xs font-semibold text-[#0F291E] whitespace-nowrap hover:bg-[#EDF5F0]"
+              >
+                <Lock className="h-3.5 w-3.5 text-emerald-700" />
+                Kunci Aplikasi
+              </button>
+            )}
           </div>
         </aside>
 
@@ -326,6 +356,7 @@ export default function App() {
                     weeklyOffDays={data.settings.holidays_config.weeklyOffDays}
                     onChangeDate={setSelectedDate}
                     onGoToSchedule={() => setActiveTab('jadwal')}
+                    onGoToReports={() => setActiveTab('laporan')}
                     onNotify={notify}
                     onSaveAttendance={async (payload) => {
                       const saved = await api.upsertAttendance(payload);
@@ -433,6 +464,10 @@ export default function App() {
                       });
                       return created;
                     }}
+                    onRenameTeacher={async (teacher, name) => {
+                      await api.updateTeacher(teacher.id, { name });
+                      await loadBootstrap();
+                    }}
                     onToggleTeacherActive={async (teacher) => {
                       const updated = await api.updateTeacher(teacher.id, {
                         is_active: !teacher.is_active,
@@ -462,6 +497,10 @@ export default function App() {
                           classes: exists ? prev.classes : [...prev.classes, created],
                         };
                       });
+                    }}
+                    onRenameClass={async (cls, name) => {
+                      await api.renameClass(cls.id, name);
+                      await loadBootstrap();
                     }}
                     onDeleteClass={async (id) => {
                       await api.deleteClass(id);
@@ -526,6 +565,28 @@ export default function App() {
                     onUpdateWahaGroup={async (waha: WahaGroupSettings) => {
                       const updated = await api.updateSettings('waha', waha);
                       setData((prev) => (prev ? { ...prev, settings: updated } : prev));
+                    }}
+                    onUpdatePinSettings={async (enabled, newPin) => {
+                      const res = await api.updatePinSettings(enabled, newPin);
+                      setAuthToken(res.token ?? null);
+                      setData((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              meta: {
+                                ...prev.meta,
+                                pinEnabled: res.pinEnabled,
+                                hasPin: res.hasPin,
+                              },
+                            }
+                          : prev
+                      );
+                    }}
+                    onLockApp={() => {
+                      setAuthToken(null);
+                      setPinError('');
+                      setAuthLocked(true);
+                      setData(null);
                     }}
                   />
                 )}

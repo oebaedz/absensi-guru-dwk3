@@ -152,7 +152,7 @@ export async function renderDailyRecapImage(params: {
   const cols = 2;
   const gap = 16;
   const cardW = (contentW - gap) / cols;
-  const cardH = 180;
+  const cardH = 158;
   const rows = isHolidayEmpty ? 0 : Math.max(1, Math.ceil(items.length / cols));
   const bodyH = isHolidayEmpty ? 200 : rows * cardH + Math.max(0, rows - 1) * gap;
   const height =
@@ -408,29 +408,28 @@ export async function renderDailyRecapImage(params: {
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Prominent Class Name (no 'Tercatat' text)
-      ctx.textAlign = 'left';
+      // Top Row: Teacher Name (left) + Class Name (right, baseline-aligned)
+      const classLabel = `Kelas ${item.class_name}`;
+      ctx.font = '800 15px "Plus Jakarta Sans", system-ui, sans-serif';
+      const classLabelW = ctx.measureText(classLabel).width;
+
+      ctx.textAlign = 'right';
       ctx.fillStyle = '#047857';
-      ctx.font = '800 16px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(`Kelas ${item.class_name}`, cx + 18, cy + 31);
+      ctx.fillText(classLabel, cx + cardW - 18, cy + 35);
 
-      if (!item.status) {
-        ctx.textAlign = 'right';
-        ctx.fillStyle = '#94A3B8';
-        ctx.font = '600 12px "DM Sans", system-ui, sans-serif';
-        ctx.fillText('Belum diisi', cx + cardW - 18, cy + 30);
-      }
-
-      // Teacher Name
       ctx.textAlign = 'left';
       ctx.fillStyle = '#0F291E';
-      ctx.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(truncateText(ctx, item.teacher_name, cardW - 36), cx + 18, cy + 58);
+      ctx.font = '700 19px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(
+        truncateText(ctx, item.teacher_name, cardW - 36 - classLabelW - 14),
+        cx + 18,
+        cy + 36
+      );
 
       // 4 Status Buttons (exact AttendanceTab style)
       const btnGap = 8;
       const btnW = (cardW - 36 - btnGap * 3) / 4;
-      const btnY = cy + 76;
+      const btnY = cy + 54;
       const btnH = 42;
       statuses.forEach((st, sIdx) => {
         const bx = cx + 18 + sIdx * (btnW + btnGap);
@@ -454,10 +453,10 @@ export async function renderDailyRecapImage(params: {
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = 'left';
 
-      // Substitute or Activity bar (when absent)
+      // Bottom Row: Substitute/Activity bar, teaching note, or unfilled note
       if (item.status && item.status !== 'Hadir') {
-        const subY = cy + 130;
-        drawRoundedRect(ctx, cx + 18, subY, cardW - 36, 34, 10);
+        const subY = cy + 108;
+        drawRoundedRect(ctx, cx + 18, subY, cardW - 36, 32, 10);
         ctx.fillStyle = item.substitute_kind === 'kegiatan' ? '#F5F3FF' : '#F4F9F6';
         ctx.fill();
 
@@ -467,12 +466,16 @@ export async function renderDailyRecapImage(params: {
         ctx.fillText(
           truncateText(ctx, `${prefix}${item.substitute || '-'}`, cardW - 56),
           cx + 30,
-          subY + 22
+          subY + 21
         );
       } else if (item.status === 'Hadir') {
         ctx.fillStyle = '#059669';
         ctx.font = '600 13px "DM Sans", system-ui, sans-serif';
-        ctx.fillText('Mengajar sesuai jadwal', cx + 18, cy + 152);
+        ctx.fillText('Mengajar sesuai jadwal', cx + 18, cy + 130);
+      } else {
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '600 12px "DM Sans", system-ui, sans-serif';
+        ctx.fillText('Belum diisi', cx + 18, cy + 130);
       }
     });
   }
@@ -491,20 +494,30 @@ export async function renderTableRecapImage(params: {
   subtitle: string;
   institution: InstitutionSettings;
   kpis: Array<{ label: string; value: string; accent?: string }>;
+  highlights?: string[];
   columns: string[];
   rows: string[][];
 }): Promise<string> {
-  const { title, subtitle, institution, kpis, columns, rows } = params;
+  const { title, subtitle, institution, kpis, highlights = [], columns, rows } = params;
   const width = 1040;
   const pad = 32;
   const contentW = width - pad * 2;
   const headerH = 108;
   const kpiH = 84;
+  const highlightH = highlights.length > 0 ? 22 + highlights.length * 22 : 0;
   const rowH = 42;
   const tableHeaderH = 44;
   const visibleRows = rows.slice(0, 35);
   const tableH = tableHeaderH + Math.max(1, visibleRows.length) * rowH + 16;
-  const height = pad + headerH + 18 + kpiH + 18 + tableH + 44;
+  const height =
+    pad +
+    headerH +
+    18 +
+    kpiH +
+    (highlightH > 0 ? 14 + highlightH : 0) +
+    18 +
+    tableH +
+    44;
 
   const scale = 2;
   const canvas = document.createElement('canvas');
@@ -542,8 +555,29 @@ export async function renderTableRecapImage(params: {
     ctx.fillText(truncateText(ctx, k.value, kpiW - 28), kx + 16, kpiY + 62);
   });
 
+  // Optional highlights strip
+  let nextY = kpiY + kpiH;
+  if (highlights.length > 0) {
+    const hlY = nextY + 14;
+    drawRoundedRect(ctx, pad, hlY, contentW, highlightH, 14);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.strokeStyle = '#DCE9E2';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    highlights.forEach((line, idx) => {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = idx === 0 ? '#065F46' : '#355646';
+      ctx.font = '600 13px "DM Sans", system-ui, sans-serif';
+      ctx.fillText(truncateText(ctx, line, contentW - 36), pad + 18, hlY + 24 + idx * 22);
+    });
+
+    nextY = hlY + highlightH;
+  }
+
   // Table card
-  const tableY = kpiY + kpiH + 18;
+  const tableY = nextY + 18;
   drawRoundedRect(ctx, pad, tableY, contentW, tableH, 18);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();

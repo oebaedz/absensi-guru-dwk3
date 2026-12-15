@@ -3,9 +3,13 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  KeyRound,
+  Lock,
   LogOut,
   QrCode,
   RefreshCw,
+  ShieldCheck,
+  ShieldOff,
   Upload,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
@@ -27,6 +31,8 @@ interface SettingsImportWahaTabProps {
   initialSubTab?: SettingsSubTab;
   onUpdateInstitution: (val: InstitutionSettings) => Promise<void>;
   onUpdateWahaGroup: (val: WahaGroupSettings) => Promise<void>;
+  onUpdatePinSettings: (enabled: boolean, newPin?: string) => Promise<void>;
+  onLockApp: () => void;
   onReloadBootstrap: () => Promise<void>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
 }
@@ -64,6 +70,8 @@ export function SettingsImportWahaTab({
   initialSubTab = 'instansi',
   onUpdateInstitution,
   onUpdateWahaGroup,
+  onUpdatePinSettings,
+  onLockApp,
   onReloadBootstrap,
   onNotify,
 }: SettingsImportWahaTabProps) {
@@ -75,6 +83,12 @@ export function SettingsImportWahaTab({
   const [instSubtitle, setInstSubtitle] = useState(settings.institution.subtitle);
   const [logoDataUrl, setLogoDataUrl] = useState(settings.institution.logoDataUrl);
   const [savingInst, setSavingInst] = useState(false);
+
+  // PIN Security state
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [savingPin, setSavingPin] = useState(false);
+  const [confirmDisablePin, setConfirmDisablePin] = useState(false);
 
   // CSV Import state
   const [csvText, setCsvText] = useState('');
@@ -184,8 +198,8 @@ export function SettingsImportWahaTab({
             }`}
           >
             <Building2 className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-            <span className="sm:hidden">Instansi</span>
-            <span className="hidden sm:inline">Identitas & Logo</span>
+            <span className="sm:hidden">Instansi & PIN</span>
+            <span className="hidden sm:inline">Identitas & PIN</span>
           </button>
           <button
             type="button"
@@ -215,124 +229,310 @@ export function SettingsImportWahaTab({
           </button>
         </div>
 
-        <p className="text-[11px] text-[#4B6B5C] sm:text-xs">
+        <p className="text-[11px] font-medium text-[#4B6B5C] sm:text-xs">
           {meta.storageMode === 'supabase' ? 'Supabase (gbg_*)' : 'Mode Lokal'} ·{' '}
-          {meta.pinEnabled ? 'PIN Aktif' : 'PIN Nonaktif (Dev)'}
+          {meta.pinEnabled ? 'PIN Aktif' : 'PIN Nonaktif'}
         </p>
       </div>
 
-      {/* Sub-tab 1: Identitas & Logo */}
+      {/* Sub-tab 1: Identitas & Logo + Keamanan PIN */}
       {subTab === 'instansi' && (
-        <div className="max-w-xl rounded-2xl border border-[#DCE9E2] bg-white p-3.5 sm:p-5">
-          <div className="flex items-center gap-2">
-            <Building2 className="h-4 w-4 text-emerald-600 sm:h-5 sm:w-5" />
-            <div>
-              <h2 className="font-display text-base font-bold text-[#0F291E] sm:text-lg">
-                Identitas & Logo Instansi
-              </h2>
-              <p className="text-[11px] text-[#4B6B5C] sm:text-xs">
-                Tampil di header, kartu gambar rekap WhatsApp, dan header cetak.
-              </p>
-            </div>
-          </div>
-
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setSavingInst(true);
-              try {
-                await onUpdateInstitution({
-                  name: instName.trim() || 'Absensi Guru',
-                  subtitle: instSubtitle.trim() || 'PP DWK 3, Gebangan',
-                  logoDataUrl,
-                });
-                onNotify('Identitas instansi berhasil disimpan', 'success');
-              } catch (err) {
-                onNotify(err instanceof Error ? err.message : 'Gagal menyimpan identitas', 'error');
-              } finally {
-                setSavingInst(false);
-              }
-            }}
-            className="mt-3.5 space-y-3.5 sm:mt-4 sm:space-y-4"
-          >
-            <div className="flex items-center gap-3.5 sm:gap-4">
-              {logoDataUrl ? (
-                <img
-                  src={logoDataUrl}
-                  alt="Logo instansi"
-                  referrerPolicy="no-referrer"
-                  className="h-14 w-14 rounded-2xl border border-[#DCE9E2] bg-white object-cover sm:h-16 sm:w-16"
-                />
-              ) : (
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-dashed border-[#B7D8C5] bg-[#F6FAF8] text-xs font-semibold text-[#4B6B5C] sm:h-16 sm:w-16">
-                  Logo
-                </div>
-              )}
-
-              <div className="flex flex-wrap gap-2">
-                <label className="cursor-pointer rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-xs font-semibold text-[#0F291E] hover:bg-white sm:px-3.5">
-                  Upload Logo
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      try {
-                        const compressed = await compressLogoFile(file);
-                        setLogoDataUrl(compressed);
-                      } catch (err) {
-                        onNotify(err instanceof Error ? err.message : 'Gagal memproses logo', 'error');
-                      }
-                    }}
-                  />
-                </label>
-                {logoDataUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setLogoDataUrl('')}
-                    className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                  >
-                    Hapus Logo
-                  </button>
-                )}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="rounded-2xl border border-[#DCE9E2] bg-white p-3.5 sm:p-5 lg:col-span-6">
+            <div className="flex items-center gap-2">
+              <Building2 className="h-4 w-4 text-emerald-600 sm:h-5 sm:w-5" />
+              <div>
+                <h2 className="font-display text-base font-bold text-[#0F291E] sm:text-lg">
+                  Identitas & Logo Instansi
+                </h2>
+                <p className="text-[11px] text-[#4B6B5C] sm:text-xs">
+                  Tampil di header, kartu gambar rekap WhatsApp, dan header cetak.
+                </p>
               </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-medium text-[#4B6B5C] sm:text-xs">
-                Nama Aplikasi / Instansi
-              </label>
-              <input
-                type="text"
-                value={instName}
-                onChange={(e) => setInstName(e.target.value)}
-                required
-                className="mt-1 w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-[13px] text-[#0F291E] focus:border-emerald-500 focus:bg-white focus:outline-none sm:px-3.5 sm:py-2.5 sm:text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-medium text-[#4B6B5C] sm:text-xs">
-                Nama Sekolah / Alamat Pondok
-              </label>
-              <input
-                type="text"
-                value={instSubtitle}
-                onChange={(e) => setInstSubtitle(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-[13px] text-[#0F291E] focus:border-emerald-500 focus:bg-white focus:outline-none sm:px-3.5 sm:py-2.5 sm:text-sm"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={savingInst}
-              className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 sm:text-sm"
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingInst(true);
+                try {
+                  await onUpdateInstitution({
+                    name: instName.trim() || 'Absensi Guru',
+                    subtitle: instSubtitle.trim() || 'PP DWK 3, Gebangan',
+                    logoDataUrl,
+                  });
+                  onNotify('Identitas instansi berhasil disimpan', 'success');
+                } catch (err) {
+                  onNotify(err instanceof Error ? err.message : 'Gagal menyimpan identitas', 'error');
+                } finally {
+                  setSavingInst(false);
+                }
+              }}
+              className="mt-3.5 space-y-3.5 sm:mt-4 sm:space-y-4"
             >
-              {savingInst ? 'Menyimpan...' : 'Simpan Identitas Instansi'}
-            </button>
-          </form>
+              <div className="flex items-center gap-3.5 sm:gap-4">
+                {logoDataUrl ? (
+                  <img
+                    src={logoDataUrl}
+                    alt="Logo instansi"
+                    referrerPolicy="no-referrer"
+                    className="h-14 w-14 rounded-2xl border border-[#DCE9E2] bg-white object-cover sm:h-16 sm:w-16"
+                  />
+                ) : (
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-dashed border-[#B7D8C5] bg-[#F6FAF8] text-xs font-semibold text-[#4B6B5C] sm:h-16 sm:w-16">
+                    Logo
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  <label className="cursor-pointer rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-xs font-semibold text-[#0F291E] whitespace-nowrap hover:bg-white sm:px-3.5">
+                    Upload Logo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const compressed = await compressLogoFile(file);
+                          setLogoDataUrl(compressed);
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : 'Gagal memproses logo', 'error');
+                        }
+                      }}
+                    />
+                  </label>
+                  {logoDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setLogoDataUrl('')}
+                      className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 whitespace-nowrap hover:bg-rose-100"
+                    >
+                      Hapus Logo
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-[#4B6B5C] sm:text-xs">
+                  Nama Aplikasi / Instansi
+                </label>
+                <input
+                  type="text"
+                  value={instName}
+                  onChange={(e) => setInstName(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-[13px] text-[#0F291E] focus:border-emerald-500 focus:bg-white focus:outline-none sm:px-3.5 sm:py-2.5 sm:text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-[#4B6B5C] sm:text-xs">
+                  Nama Sekolah / Alamat Pondok
+                </label>
+                <input
+                  type="text"
+                  value={instSubtitle}
+                  onChange={(e) => setInstSubtitle(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-[13px] text-[#0F291E] focus:border-emerald-500 focus:bg-white focus:outline-none sm:px-3.5 sm:py-2.5 sm:text-sm"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingInst}
+                className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white whitespace-nowrap hover:bg-emerald-700 disabled:opacity-60 sm:text-sm"
+              >
+                {savingInst ? 'Menyimpan...' : 'Simpan Identitas Instansi'}
+              </button>
+            </form>
+          </div>
+
+          <div className="rounded-2xl border border-[#DCE9E2] bg-white p-3.5 sm:p-5 lg:col-span-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-emerald-600 sm:h-5 sm:w-5" />
+                <div>
+                  <h2 className="font-display text-base font-bold text-[#0F291E] sm:text-lg">
+                    Keamanan & PIN Admin
+                  </h2>
+                  <p className="text-[11px] text-[#4B6B5C] sm:text-xs">
+                    Atur dan aktifkan kunci PIN langsung dari sini tanpa perlu file .env.
+                  </p>
+                </div>
+              </div>
+
+              {meta.pinEnabled && (
+                <button
+                  type="button"
+                  onClick={onLockApp}
+                  className="flex items-center gap-1.5 rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-1.5 text-xs font-semibold text-[#0F291E] whitespace-nowrap hover:bg-[#EDF5F0]"
+                >
+                  <Lock className="h-3.5 w-3.5 text-emerald-700" />
+                  Kunci Sekarang
+                </button>
+              )}
+            </div>
+
+            <div
+              className={`mt-3.5 flex items-start gap-2.5 rounded-xl border p-3 text-xs sm:mt-4 ${
+                meta.pinEnabled
+                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                  : 'border-[#DCE9E2] bg-[#F8FBF9] text-[#355646]'
+              }`}
+            >
+              {meta.pinEnabled ? (
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              ) : (
+                <ShieldOff className="mt-0.5 h-4 w-4 shrink-0 text-[#6B8A7B]" />
+              )}
+              <div>
+                <p className="font-semibold">
+                  {meta.pinEnabled ? 'Kunci PIN Sedang Aktif' : 'Kunci PIN Belum Diaktifkan'}
+                </p>
+                <p className="mt-0.5 text-[11px] leading-relaxed opacity-90">
+                  {meta.pinEnabled
+                    ? 'Semua akses data absensi, jadwal, dan pengaturan dilindungi dengan PIN Admin.'
+                    : meta.hasPin
+                      ? 'PIN sudah pernah disimpan sebelumnya. Anda dapat langsung mengaktifkannya kembali atau mengganti dengan PIN baru.'
+                      : 'Buat PIN minimal 4 karakter untuk mengunci aplikasi saat dibuka di browser atau perangkat lain.'}
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const trimmedPin = newPin.trim();
+                const trimmedConfirm = confirmPin.trim();
+
+                if (!meta.hasPin && !trimmedPin) {
+                  onNotify('Masukkan PIN baru minimal 4 karakter.', 'error');
+                  return;
+                }
+                if (trimmedPin) {
+                  if (trimmedPin.length < 4 || trimmedPin.length > 12) {
+                    onNotify('PIN harus terdiri dari 4 hingga 12 karakter.', 'error');
+                    return;
+                  }
+                  if (trimmedPin !== trimmedConfirm) {
+                    onNotify('Konfirmasi PIN tidak sama.', 'error');
+                    return;
+                  }
+                }
+
+                setSavingPin(true);
+                try {
+                  await onUpdatePinSettings(true, trimmedPin || undefined);
+                  setNewPin('');
+                  setConfirmPin('');
+                  setConfirmDisablePin(false);
+                  onNotify(
+                    meta.pinEnabled && trimmedPin
+                      ? 'PIN Admin berhasil diperbarui'
+                      : 'Kunci PIN Admin langsung diaktifkan',
+                    'success'
+                  );
+                } catch (err) {
+                  onNotify(err instanceof Error ? err.message : 'Gagal menyimpan PIN Admin', 'error');
+                } finally {
+                  setSavingPin(false);
+                }
+              }}
+              className="mt-3.5 space-y-3 sm:mt-4 sm:space-y-3.5"
+            >
+              <div>
+                <label className="block text-[11px] font-medium text-[#4B6B5C] sm:text-xs">
+                  {meta.hasPin ? 'PIN Baru (4–12 karakter)' : 'Buat PIN Admin (4–12 karakter)'}
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={newPin}
+                  onChange={(e) => setNewPin(e.target.value)}
+                  placeholder={meta.hasPin ? 'Kosongkan jika pakai PIN tersimpan' : 'Contoh: 123456'}
+                  className="font-mono-nums mt-1 w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-[13px] tracking-widest text-[#0F291E] focus:border-emerald-500 focus:bg-white focus:outline-none sm:px-3.5 sm:py-2.5 sm:text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-[#4B6B5C] sm:text-xs">
+                  Konfirmasi PIN
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={confirmPin}
+                  onChange={(e) => setConfirmPin(e.target.value)}
+                  placeholder="Ketik ulang PIN baru"
+                  disabled={!newPin.trim()}
+                  className="font-mono-nums mt-1 w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-[13px] tracking-widest text-[#0F291E] focus:border-emerald-500 focus:bg-white focus:outline-none disabled:opacity-60 sm:px-3.5 sm:py-2.5 sm:text-sm"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={savingPin}
+                  className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white whitespace-nowrap hover:bg-emerald-700 disabled:opacity-60 sm:text-sm"
+                >
+                  {savingPin
+                    ? 'Menyimpan...'
+                    : meta.pinEnabled
+                      ? newPin.trim()
+                        ? 'Simpan & Ganti PIN'
+                        : 'PIN Sudah Aktif'
+                      : 'Aktifkan PIN Sekarang'}
+                </button>
+
+                {meta.pinEnabled && !confirmDisablePin && (
+                  <button
+                    type="button"
+                    disabled={savingPin}
+                    onClick={() => setConfirmDisablePin(true)}
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700 whitespace-nowrap hover:bg-rose-100 disabled:opacity-60 sm:text-sm"
+                  >
+                    Nonaktifkan PIN
+                  </button>
+                )}
+
+                {meta.pinEnabled && confirmDisablePin && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={savingPin}
+                      onClick={async () => {
+                        setSavingPin(true);
+                        try {
+                          await onUpdatePinSettings(false);
+                          setConfirmDisablePin(false);
+                          onNotify('Kunci PIN Admin dinonaktifkan', 'success');
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : 'Gagal menonaktifkan PIN', 'error');
+                        } finally {
+                          setSavingPin(false);
+                        }
+                      }}
+                      className="rounded-xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white whitespace-nowrap hover:bg-rose-700"
+                    >
+                      Yakin Nonaktifkan?
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDisablePin(false)}
+                      className="rounded-xl border border-[#DCE9E2] bg-white px-2.5 py-2 text-xs font-semibold text-[#4B6B5C] whitespace-nowrap hover:bg-[#F8FBF9]"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                )}
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

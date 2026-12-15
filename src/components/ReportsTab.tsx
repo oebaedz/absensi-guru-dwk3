@@ -30,6 +30,7 @@ import {
   shiftIsoDate,
 } from '../utils/formatters.ts';
 import { renderDailyRecapImage, renderTableRecapImage } from '../utils/recapImageRenderer.ts';
+import { DatePickerField } from './DatePickerField.tsx';
 
 interface ReportsTabProps {
   todayWib: string;
@@ -58,6 +59,63 @@ type ReportMode = 'harian' | 'mingguan' | 'bulanan' | 'honor';
 type WaFormat = 'image' | 'text';
 
 const fmtCount = (n: number) => (n === 0 ? '-' : String(n));
+
+function shiftMonthStr(monthStr: string, delta: number): string {
+  const [y, m] = monthStr.split('-').map(Number);
+  if (!y || !m) return monthStr;
+  return new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 7);
+}
+
+function summarizePeriodRecords(
+  filtered: AttendanceRecord[],
+  rows: Array<{ name: string; H: number; S: number; I: number; A: number; total: number; pct: number }>
+) {
+  const totalWH = rows.reduce((acc, r) => acc + r.total, 0);
+  const totalH = rows.reduce((acc, r) => acc + r.H, 0);
+  const totalS = rows.reduce((acc, r) => acc + r.S, 0);
+  const totalI = rows.reduce((acc, r) => acc + r.I, 0);
+  const totalA = rows.reduce((acc, r) => acc + r.A, 0);
+  const pct = totalWH > 0 ? Math.round((totalH / totalWH) * 100) : 0;
+
+  const perfectTeachers = rows.filter((r) => r.total > 0 && r.pct === 100).map((r) => r.name);
+
+  const subCounts = new Map<string, number>();
+  for (const r of filtered) {
+    if (r.substitute && r.substitute_kind !== 'kegiatan') {
+      subCounts.set(r.substitute, (subCounts.get(r.substitute) || 0) + 1);
+    }
+  }
+  const topSubs = Array.from(subCounts.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'id'))
+    .slice(0, 3)
+    .map(([name, count]) => ({ name, count }));
+
+  const highlights: string[] = [];
+  if (perfectTeachers.length > 0) {
+    const previewNames =
+      perfectTeachers.length <= 4
+        ? perfectTeachers.join(', ')
+        : `${perfectTeachers.slice(0, 4).join(', ')}, +${perfectTeachers.length - 4} lainnya`;
+    highlights.push(`Hadir 100% (${perfectTeachers.length} guru): ${previewNames}`);
+  }
+  if (topSubs.length > 0) {
+    highlights.push(
+      `Pengganti Teraktif: ${topSubs.map((s) => `${s.name} (${s.count}x)`).join(' · ')}`
+    );
+  }
+
+  return {
+    totalWH,
+    totalH,
+    totalS,
+    totalI,
+    totalA,
+    pct,
+    perfectTeachers,
+    topSubs,
+    highlights,
+  };
+}
 
 export function ReportsTab({
   todayWib,
@@ -188,6 +246,11 @@ export function ReportsTab({
       .sort((a, b) => a.name.localeCompare(b.name, 'id'));
   }, [attendances, weekStart, weekEnd]);
 
+  const weeklyStats = useMemo(() => {
+    const filtered = attendances.filter((a) => a.date >= weekStart && a.date <= weekEnd);
+    return summarizePeriodRecords(filtered, weeklyRows);
+  }, [attendances, weekStart, weekEnd, weeklyRows]);
+
   const monthlyRows = useMemo(() => {
     const filtered = attendances.filter((a) => a.date.startsWith(month));
     const map = new Map<string, { H: number; S: number; I: number; A: number }>();
@@ -207,6 +270,11 @@ export function ReportsTab({
       })
       .sort((a, b) => a.name.localeCompare(b.name, 'id'));
   }, [attendances, month]);
+
+  const monthlyStats = useMemo(() => {
+    const filtered = attendances.filter((a) => a.date.startsWith(month));
+    return summarizePeriodRecords(filtered, monthlyRows);
+  }, [attendances, month, monthlyRows]);
 
   const honorSummary = useMemo(() => {
     const monthAtt = attendances.filter((a) => a.date.startsWith(month) && a.substitute);
@@ -308,19 +376,21 @@ export function ReportsTab({
             holidayReason: dailyHoliday.isHoliday ? dailyHoliday.reason : undefined,
           });
         } else if (mode === 'mingguan') {
-          const totalH = weeklyRows.reduce((s, r) => s + r.H, 0);
-          const totalAll = weeklyRows.reduce((s, r) => s + r.total, 0);
-          const pct = totalAll > 0 ? Math.round((totalH / totalAll) * 100) : 0;
           dataUrl = await renderTableRecapImage({
             title: 'Rekap Absensi Mingguan',
             subtitle: `${formatIndonesianDate(weekStart, false)} – ${formatIndonesianDate(weekEnd, false)}`,
             institution,
             kpis: [
-              { label: 'Total Sesi', value: String(totalAll) },
-              { label: 'Hadir', value: String(totalH), accent: '#059669' },
-              { label: 'Berhalangan', value: String(totalAll - totalH), accent: '#D97706' },
-              { label: 'Persentase Hadir', value: `${pct}%`, accent: '#059669' },
+              { label: 'Wajib Hadir (WH)', value: String(weeklyStats.totalWH) },
+              { label: 'Hadir', value: `${weeklyStats.totalH} (${weeklyStats.pct}%)`, accent: '#059669' },
+              {
+                label: 'Sakit / Izin / Alpha',
+                value: `${weeklyStats.totalS} / ${weeklyStats.totalI} / ${weeklyStats.totalA}`,
+                accent: '#D97706',
+              },
+              { label: 'Hadir 100%', value: `${weeklyStats.perfectTeachers.length} guru`, accent: '#059669' },
             ],
+            highlights: weeklyStats.highlights,
             columns: ['Guru', 'WH', 'H', 'S', 'I', 'A', '%'],
             rows: weeklyRows.map((r) => [
               r.name,
@@ -333,19 +403,21 @@ export function ReportsTab({
             ]),
           });
         } else if (mode === 'bulanan') {
-          const totalH = monthlyRows.reduce((s, r) => s + r.H, 0);
-          const totalAll = monthlyRows.reduce((s, r) => s + r.total, 0);
-          const pct = totalAll > 0 ? Math.round((totalH / totalAll) * 100) : 0;
           dataUrl = await renderTableRecapImage({
             title: 'Rekap Absensi Bulanan',
             subtitle: formatIndonesianMonth(month),
             institution,
             kpis: [
-              { label: 'Total Sesi', value: String(totalAll) },
-              { label: 'Hadir', value: String(totalH), accent: '#059669' },
-              { label: 'Berhalangan', value: String(totalAll - totalH), accent: '#D97706' },
-              { label: 'Persentase Hadir', value: `${pct}%`, accent: '#059669' },
+              { label: 'Wajib Hadir (WH)', value: String(monthlyStats.totalWH) },
+              { label: 'Hadir', value: `${monthlyStats.totalH} (${monthlyStats.pct}%)`, accent: '#059669' },
+              {
+                label: 'Sakit / Izin / Alpha',
+                value: `${monthlyStats.totalS} / ${monthlyStats.totalI} / ${monthlyStats.totalA}`,
+                accent: '#D97706',
+              },
+              { label: 'Hadir 100%', value: `${monthlyStats.perfectTeachers.length} guru`, accent: '#059669' },
             ],
+            highlights: monthlyStats.highlights,
             columns: ['Guru', 'WH', 'H', 'S', 'I', 'A', '%'],
             rows: monthlyRows.map((r) => [
               r.name,
@@ -397,8 +469,10 @@ export function ReportsTab({
     weekStart,
     weekEnd,
     weeklyRows,
+    weeklyStats,
     month,
     monthlyRows,
+    monthlyStats,
     honorNominal,
     honorSummary,
   ]);
@@ -494,6 +568,25 @@ export function ReportsTab({
       <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-12 xl:items-start">
         {/* Report Table Column */}
         <div className="rounded-2xl border border-[#DCE9E2] bg-white p-3.5 sm:p-5 xl:col-span-7">
+          {/* Print Institution Letterhead */}
+          <div className="mb-4 hidden items-center gap-3 border-b-2 border-[#0F291E] pb-3 print:flex">
+            {institution.logoDataUrl ? (
+              <img
+                src={institution.logoDataUrl}
+                alt={institution.name}
+                className="h-12 w-12 rounded-xl border border-[#DCE9E2] object-cover"
+              />
+            ) : (
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-600 font-display text-lg font-bold text-white">
+                {institution.name.slice(0, 1).toUpperCase()}
+              </div>
+            )}
+            <div>
+              <p className="font-display text-lg font-extrabold text-[#0F291E]">{institution.name}</p>
+              <p className="text-xs font-medium text-[#4B6B5C]">{institution.subtitle}</p>
+            </div>
+          </div>
+
           {mode === 'harian' && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E6EFEA] pb-3.5 sm:gap-3 sm:pb-4">
@@ -503,29 +596,40 @@ export function ReportsTab({
                     {formatIndonesianDate(dailyDate)}
                   </h2>
                 </div>
-                <div className="no-print flex items-center rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] p-1">
-                  <button
-                    type="button"
-                    onClick={() => setDailyDate(shiftIsoDate(dailyDate, -1))}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[#4B6B5C] transition-colors hover:bg-white hover:text-[#0F291E] sm:p-1.5"
-                    aria-label="Hari sebelumnya"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                  <input
-                    type="date"
-                    value={dailyDate}
-                    onChange={(e) => e.target.value && setDailyDate(e.target.value)}
-                    className="bg-transparent px-1.5 py-1 text-center text-xs font-semibold text-[#0F291E] font-mono-nums focus:outline-none sm:px-2 sm:text-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setDailyDate(shiftIsoDate(dailyDate, 1))}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[#4B6B5C] transition-colors hover:bg-white hover:text-[#0F291E] sm:p-1.5"
-                    aria-label="Hari berikutnya"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
+                <div className="no-print flex flex-wrap items-center gap-1.5">
+                  <div className="flex items-center rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] p-1">
+                    <button
+                      type="button"
+                      onClick={() => setDailyDate(shiftIsoDate(dailyDate, -1))}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-[#4B6B5C] transition-colors hover:bg-white hover:text-[#0F291E] sm:p-1.5"
+                      aria-label="Hari sebelumnya"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <DatePickerField
+                      value={dailyDate}
+                      onChange={(val) => val && setDailyDate(val)}
+                      ariaLabel="Tanggal laporan harian"
+                      className="px-2 py-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setDailyDate(shiftIsoDate(dailyDate, 1))}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-[#4B6B5C] transition-colors hover:bg-white hover:text-[#0F291E] sm:p-1.5"
+                      aria-label="Hari berikutnya"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                  {dailyDate !== todayWib && (
+                    <button
+                      type="button"
+                      onClick={() => setDailyDate(todayWib)}
+                      className="rounded-xl border border-[#DCE9E2] bg-white px-2.5 py-2 text-xs font-semibold text-[#0F291E] hover:bg-[#F1F6F3]"
+                    >
+                      Hari Ini
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -744,14 +848,29 @@ export function ReportsTab({
                     {formatIndonesianDate(weekStart, false)} – {formatIndonesianDate(weekEnd, false)}
                   </h2>
                 </div>
-                <div className="no-print flex items-center gap-2 text-[11px] text-[#4B6B5C] sm:text-xs">
-                  <span>Sampai:</span>
-                  <input
-                    type="date"
+                <div className="no-print flex items-center rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setWeekEnd(shiftIsoDate(weekEnd, -7))}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[#4B6B5C] transition-colors hover:bg-white hover:text-[#0F291E]"
+                    aria-label="Minggu sebelumnya"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <DatePickerField
                     value={weekEnd}
-                    onChange={(e) => e.target.value && setWeekEnd(e.target.value)}
-                    className="rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-2.5 py-1.5 text-xs font-semibold font-mono-nums text-[#0F291E] focus:border-emerald-500 focus:outline-none sm:px-3 sm:py-2 sm:text-sm"
+                    onChange={(val) => val && setWeekEnd(val)}
+                    ariaLabel="Tanggal akhir minggu"
+                    className="px-2 py-1"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setWeekEnd(shiftIsoDate(weekEnd, 7))}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[#4B6B5C] transition-colors hover:bg-white hover:text-[#0F291E]"
+                    aria-label="Minggu berikutnya"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
                 </div>
               </div>
 
@@ -760,77 +879,122 @@ export function ReportsTab({
                   Belum ada data absensi dalam 7 hari tersebut.
                 </p>
               ) : (
-                <div className="mt-3 overflow-x-auto sm:mt-4">
-                  <table className="w-full text-left text-xs sm:text-sm">
-                    <thead>
-                      <tr className="border-b border-[#E6EFEA] text-[11px] font-semibold text-[#4B6B5C] sm:text-xs">
-                        <th className="py-2 pr-2 sm:py-2.5 sm:pr-3">Guru</th>
-                        <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Wajib Hadir">
-                          WH
-                        </th>
-                        <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Hadir">
-                          H
-                        </th>
-                        <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Sakit">
-                          S
-                        </th>
-                        <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Izin">
-                          I
-                        </th>
-                        <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Alpha">
-                          A
-                        </th>
-                        <th className="py-2 pl-1.5 text-right whitespace-nowrap sm:py-2.5 sm:pl-2">% Hadir</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#F1F6F3] tabular-nums">
-                      {weeklyRows.map((row) => (
-                        <tr key={row.name}>
-                          <td className="py-2 pr-2 font-semibold text-[#0F291E] sm:py-2.5 sm:pr-3">
-                            {row.name}
-                          </td>
-                          <td className="py-2 px-1.5 text-right font-semibold text-[#4B6B5C] sm:py-2.5 sm:px-2">
-                            {fmtCount(row.total)}
-                          </td>
-                          <td
-                            className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
-                              row.H > 0 ? 'font-semibold text-emerald-700' : 'text-[#8EA89A]'
-                            }`}
-                          >
-                            {fmtCount(row.H)}
-                          </td>
-                          <td
-                            className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
-                              row.S > 0 ? 'font-medium text-amber-600' : 'text-[#8EA89A]'
-                            }`}
-                          >
-                            {fmtCount(row.S)}
-                          </td>
-                          <td
-                            className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
-                              row.I > 0 ? 'font-medium text-sky-700' : 'text-[#8EA89A]'
-                            }`}
-                          >
-                            {fmtCount(row.I)}
-                          </td>
-                          <td
-                            className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
-                              row.A > 0 ? 'font-medium text-rose-600' : 'text-[#8EA89A]'
-                            }`}
-                          >
-                            {fmtCount(row.A)}
-                          </td>
-                          <td className="py-2 pl-1.5 text-right font-semibold text-[#0F291E] sm:py-2.5 sm:pl-2">
-                            {row.pct}%
-                          </td>
+                <>
+                  {/* Period Summary Stats */}
+                  <div className="mt-3 space-y-2 border-b border-[#E6EFEA] pb-3 sm:mt-4 sm:pb-3.5">
+                    <div className="grid grid-cols-4 gap-2 text-xs">
+                      <div>
+                        <p className="text-[11px] text-[#4B6B5C]">Kehadiran</p>
+                        <p className="font-display text-sm font-bold text-emerald-700 tabular-nums sm:text-base">
+                          {weeklyStats.pct}%
+                          <span className="ml-1 text-[11px] font-medium text-[#6B8A7B]">
+                            ({weeklyStats.totalH}/{weeklyStats.totalWH})
+                          </span>
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-[#4B6B5C]">Sakit</p>
+                        <p className="font-display text-sm font-bold text-amber-600 tabular-nums sm:text-base">
+                          {fmtCount(weeklyStats.totalS)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-[#4B6B5C]">Izin</p>
+                        <p className="font-display text-sm font-bold text-sky-700 tabular-nums sm:text-base">
+                          {fmtCount(weeklyStats.totalI)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-[#4B6B5C]">Alpha</p>
+                        <p className="font-display text-sm font-bold text-rose-600 tabular-nums sm:text-base">
+                          {fmtCount(weeklyStats.totalA)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {weeklyStats.highlights.length > 0 && (
+                      <div className="space-y-0.5 text-[11px] text-[#4B6B5C] sm:text-xs">
+                        {weeklyStats.highlights.map((hl) => (
+                          <p key={hl} className="truncate font-medium text-[#234737]">
+                            {hl}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-3 overflow-x-auto sm:mt-4">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead>
+                        <tr className="border-b border-[#E6EFEA] text-[11px] font-semibold text-[#4B6B5C] sm:text-xs">
+                          <th className="py-2 pr-2 sm:py-2.5 sm:pr-3">Guru</th>
+                          <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Wajib Hadir">
+                            WH
+                          </th>
+                          <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Hadir">
+                            H
+                          </th>
+                          <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Sakit">
+                            S
+                          </th>
+                          <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Izin">
+                            I
+                          </th>
+                          <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Alpha">
+                            A
+                          </th>
+                          <th className="py-2 pl-1.5 text-right whitespace-nowrap sm:py-2.5 sm:pl-2">% Hadir</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <p className="mt-2.5 text-[11px] text-[#6B8A7B]">
-                    WH: Wajib Hadir · H: Hadir · S: Sakit · I: Izin · A: Alpha
-                  </p>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-[#F1F6F3] tabular-nums">
+                        {weeklyRows.map((row) => (
+                          <tr key={row.name}>
+                            <td className="py-2 pr-2 font-semibold text-[#0F291E] sm:py-2.5 sm:pr-3">
+                              {row.name}
+                            </td>
+                            <td className="py-2 px-1.5 text-right font-semibold text-[#4B6B5C] sm:py-2.5 sm:px-2">
+                              {fmtCount(row.total)}
+                            </td>
+                            <td
+                              className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
+                                row.H > 0 ? 'font-semibold text-emerald-700' : 'text-[#8EA89A]'
+                              }`}
+                            >
+                              {fmtCount(row.H)}
+                            </td>
+                            <td
+                              className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
+                                row.S > 0 ? 'font-medium text-amber-600' : 'text-[#8EA89A]'
+                              }`}
+                            >
+                              {fmtCount(row.S)}
+                            </td>
+                            <td
+                              className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
+                                row.I > 0 ? 'font-medium text-sky-700' : 'text-[#8EA89A]'
+                              }`}
+                            >
+                              {fmtCount(row.I)}
+                            </td>
+                            <td
+                              className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
+                                row.A > 0 ? 'font-medium text-rose-600' : 'text-[#8EA89A]'
+                              }`}
+                            >
+                              {fmtCount(row.A)}
+                            </td>
+                            <td className="py-2 pl-1.5 text-right font-semibold text-[#0F291E] sm:py-2.5 sm:pl-2">
+                              {row.pct}%
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className="mt-2.5 text-[11px] text-[#6B8A7B]">
+                      WH: Wajib Hadir · H: Hadir · S: Sakit · I: Izin · A: Alpha
+                    </p>
+                  </div>
+                </>
               )}
             </>
           )}
@@ -844,12 +1008,30 @@ export function ReportsTab({
                     {formatIndonesianMonth(month)}
                   </h2>
                 </div>
-                <input
-                  type="month"
-                  value={month}
-                  onChange={(e) => e.target.value && setMonth(e.target.value)}
-                  className="no-print rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-2.5 py-1.5 text-xs font-semibold font-mono-nums focus:border-emerald-500 focus:outline-none sm:px-3 sm:py-2 sm:text-sm"
-                />
+                <div className="no-print flex items-center rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setMonth(shiftMonthStr(month, -1))}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[#4B6B5C] transition-colors hover:bg-white hover:text-[#0F291E]"
+                    aria-label="Bulan sebelumnya"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <input
+                    type="month"
+                    value={month}
+                    onChange={(e) => e.target.value && setMonth(e.target.value)}
+                    className="min-w-0 bg-transparent px-1.5 py-1 text-xs font-semibold font-mono-nums text-[#0F291E] focus:outline-none sm:px-2 sm:text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMonth(shiftMonthStr(month, 1))}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[#4B6B5C] transition-colors hover:bg-white hover:text-[#0F291E]"
+                    aria-label="Bulan berikutnya"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               {monthlyRows.length === 0 ? (
@@ -857,77 +1039,122 @@ export function ReportsTab({
                   Belum ada data absensi pada bulan ini.
                 </p>
               ) : (
-                <div className="mt-3 overflow-x-auto sm:mt-4">
-                  <table className="w-full text-left text-xs sm:text-sm">
-                    <thead>
-                      <tr className="border-b border-[#E6EFEA] text-[11px] font-semibold text-[#4B6B5C] sm:text-xs">
-                        <th className="py-2 pr-2 sm:py-2.5 sm:pr-3">Guru</th>
-                        <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Wajib Hadir">
-                          WH
-                        </th>
-                        <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Hadir">
-                          H
-                        </th>
-                        <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Sakit">
-                          S
-                        </th>
-                        <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Izin">
-                          I
-                        </th>
-                        <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Alpha">
-                          A
-                        </th>
-                        <th className="py-2 pl-1.5 text-right whitespace-nowrap sm:py-2.5 sm:pl-2">% Hadir</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#F1F6F3] tabular-nums">
-                      {monthlyRows.map((row) => (
-                        <tr key={row.name}>
-                          <td className="py-2 pr-2 font-semibold text-[#0F291E] sm:py-2.5 sm:pr-3">
-                            {row.name}
-                          </td>
-                          <td className="py-2 px-1.5 text-right font-semibold text-[#4B6B5C] sm:py-2.5 sm:px-2">
-                            {fmtCount(row.total)}
-                          </td>
-                          <td
-                            className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
-                              row.H > 0 ? 'font-semibold text-emerald-700' : 'text-[#8EA89A]'
-                            }`}
-                          >
-                            {fmtCount(row.H)}
-                          </td>
-                          <td
-                            className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
-                              row.S > 0 ? 'font-medium text-amber-600' : 'text-[#8EA89A]'
-                            }`}
-                          >
-                            {fmtCount(row.S)}
-                          </td>
-                          <td
-                            className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
-                              row.I > 0 ? 'font-medium text-sky-700' : 'text-[#8EA89A]'
-                            }`}
-                          >
-                            {fmtCount(row.I)}
-                          </td>
-                          <td
-                            className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
-                              row.A > 0 ? 'font-medium text-rose-600' : 'text-[#8EA89A]'
-                            }`}
-                          >
-                            {fmtCount(row.A)}
-                          </td>
-                          <td className="py-2 pl-1.5 text-right font-semibold text-[#0F291E] sm:py-2.5 sm:pl-2">
-                            {row.pct}%
-                          </td>
+                <>
+                  {/* Period Summary Stats */}
+                  <div className="mt-3 space-y-2 border-b border-[#E6EFEA] pb-3 sm:mt-4 sm:pb-3.5">
+                    <div className="grid grid-cols-4 gap-2 text-xs">
+                      <div>
+                        <p className="text-[11px] text-[#4B6B5C]">Kehadiran</p>
+                        <p className="font-display text-sm font-bold text-emerald-700 tabular-nums sm:text-base">
+                          {monthlyStats.pct}%
+                          <span className="ml-1 text-[11px] font-medium text-[#6B8A7B]">
+                            ({monthlyStats.totalH}/{monthlyStats.totalWH})
+                          </span>
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-[#4B6B5C]">Sakit</p>
+                        <p className="font-display text-sm font-bold text-amber-600 tabular-nums sm:text-base">
+                          {fmtCount(monthlyStats.totalS)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-[#4B6B5C]">Izin</p>
+                        <p className="font-display text-sm font-bold text-sky-700 tabular-nums sm:text-base">
+                          {fmtCount(monthlyStats.totalI)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-[#4B6B5C]">Alpha</p>
+                        <p className="font-display text-sm font-bold text-rose-600 tabular-nums sm:text-base">
+                          {fmtCount(monthlyStats.totalA)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {monthlyStats.highlights.length > 0 && (
+                      <div className="space-y-0.5 text-[11px] text-[#4B6B5C] sm:text-xs">
+                        {monthlyStats.highlights.map((hl) => (
+                          <p key={hl} className="truncate font-medium text-[#234737]">
+                            {hl}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-3 overflow-x-auto sm:mt-4">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead>
+                        <tr className="border-b border-[#E6EFEA] text-[11px] font-semibold text-[#4B6B5C] sm:text-xs">
+                          <th className="py-2 pr-2 sm:py-2.5 sm:pr-3">Guru</th>
+                          <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Wajib Hadir">
+                            WH
+                          </th>
+                          <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Hadir">
+                            H
+                          </th>
+                          <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Sakit">
+                            S
+                          </th>
+                          <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Izin">
+                            I
+                          </th>
+                          <th className="py-2 px-1.5 text-right whitespace-nowrap sm:py-2.5 sm:px-2" title="Alpha">
+                            A
+                          </th>
+                          <th className="py-2 pl-1.5 text-right whitespace-nowrap sm:py-2.5 sm:pl-2">% Hadir</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <p className="mt-2.5 text-[11px] text-[#6B8A7B]">
-                    WH: Wajib Hadir · H: Hadir · S: Sakit · I: Izin · A: Alpha
-                  </p>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-[#F1F6F3] tabular-nums">
+                        {monthlyRows.map((row) => (
+                          <tr key={row.name}>
+                            <td className="py-2 pr-2 font-semibold text-[#0F291E] sm:py-2.5 sm:pr-3">
+                              {row.name}
+                            </td>
+                            <td className="py-2 px-1.5 text-right font-semibold text-[#4B6B5C] sm:py-2.5 sm:px-2">
+                              {fmtCount(row.total)}
+                            </td>
+                            <td
+                              className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
+                                row.H > 0 ? 'font-semibold text-emerald-700' : 'text-[#8EA89A]'
+                              }`}
+                            >
+                              {fmtCount(row.H)}
+                            </td>
+                            <td
+                              className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
+                                row.S > 0 ? 'font-medium text-amber-600' : 'text-[#8EA89A]'
+                              }`}
+                            >
+                              {fmtCount(row.S)}
+                            </td>
+                            <td
+                              className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
+                                row.I > 0 ? 'font-medium text-sky-700' : 'text-[#8EA89A]'
+                              }`}
+                            >
+                              {fmtCount(row.I)}
+                            </td>
+                            <td
+                              className={`py-2 px-1.5 text-right sm:py-2.5 sm:px-2 ${
+                                row.A > 0 ? 'font-medium text-rose-600' : 'text-[#8EA89A]'
+                              }`}
+                            >
+                              {fmtCount(row.A)}
+                            </td>
+                            <td className="py-2 pl-1.5 text-right font-semibold text-[#0F291E] sm:py-2.5 sm:pl-2">
+                              {row.pct}%
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className="mt-2.5 text-[11px] text-[#6B8A7B]">
+                      WH: Wajib Hadir · H: Hadir · S: Sakit · I: Izin · A: Alpha
+                    </p>
+                  </div>
+                </>
               )}
             </>
           )}
@@ -943,12 +1170,30 @@ export function ReportsTab({
                     {formatIndonesianMonth(month)}
                   </h2>
                 </div>
-                <input
-                  type="month"
-                  value={month}
-                  onChange={(e) => e.target.value && setMonth(e.target.value)}
-                  className="no-print rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-2.5 py-1.5 text-xs font-semibold font-mono-nums focus:border-emerald-500 focus:outline-none sm:px-3 sm:py-2 sm:text-sm"
-                />
+                <div className="no-print flex items-center rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setMonth(shiftMonthStr(month, -1))}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[#4B6B5C] transition-colors hover:bg-white hover:text-[#0F291E]"
+                    aria-label="Bulan sebelumnya"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <input
+                    type="month"
+                    value={month}
+                    onChange={(e) => e.target.value && setMonth(e.target.value)}
+                    className="min-w-0 bg-transparent px-1.5 py-1 text-xs font-semibold font-mono-nums text-[#0F291E] focus:outline-none sm:px-2 sm:text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMonth(shiftMonthStr(month, 1))}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-[#4B6B5C] transition-colors hover:bg-white hover:text-[#0F291E]"
+                    aria-label="Bulan berikutnya"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="no-print mt-3.5 flex flex-col gap-3 rounded-xl border border-[#E6EFEA] bg-[#F8FBF9] p-3 sm:mt-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:p-3.5">

@@ -13,14 +13,37 @@ import type {
   WahaStatusResponse,
 } from '../types/attendance.ts';
 
-let authToken: string | null = null;
+const TOKEN_STORAGE_KEY = 'gbg_admin_token';
+
+function readStoredToken(): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_STORAGE_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+let authToken: string | null = readStoredToken();
+let unauthorizedHandler: (() => void) | null = null;
 
 export function setAuthToken(token: string | null): void {
   authToken = token;
+  try {
+    if (typeof window !== 'undefined') {
+      if (token) window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      else window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function getAuthToken(): string | null {
   return authToken;
+}
+
+export function setUnauthorizedHandler(fn: (() => void) | null): void {
+  unauthorizedHandler = fn;
 }
 
 async function apiRequest<T>(url: string, init: RequestInit = {}): Promise<T> {
@@ -35,18 +58,31 @@ async function apiRequest<T>(url: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(url, { ...init, headers });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && url !== '/api/auth/login') {
+      setAuthToken(null);
+      unauthorizedHandler?.();
+    }
     throw new Error((json as { error?: string }).error || `Request failed (${res.status})`);
   }
   return json as T;
 }
 
 export const api = {
-  authStatus: () => apiRequest<{ pinEnabled: boolean; authenticated: boolean }>('/api/auth/status'),
+  authStatus: () =>
+    apiRequest<{ pinEnabled: boolean; hasPin: boolean; authenticated: boolean }>('/api/auth/status'),
   authLogin: (pin: string) =>
     apiRequest<{ pinEnabled: boolean; token: string | null }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ pin }),
     }),
+  updatePinSettings: (enabled: boolean, newPin?: string) =>
+    apiRequest<{ ok: boolean; pinEnabled: boolean; hasPin: boolean; token: string | null }>(
+      '/api/auth/pin-settings',
+      {
+        method: 'POST',
+        body: JSON.stringify({ enabled, newPin }),
+      }
+    ),
   bootstrap: () => apiRequest<AppBootstrapData>('/api/bootstrap'),
 
   addTeacher: (name: string, kind: TeacherKind) =>
@@ -65,6 +101,11 @@ export const api = {
   addClass: (name: string) =>
     apiRequest<ClassItem>('/api/classes', {
       method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  renameClass: (id: string, name: string) =>
+    apiRequest<ClassItem>(`/api/classes/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
       body: JSON.stringify({ name }),
     }),
   deleteClass: (id: string) =>

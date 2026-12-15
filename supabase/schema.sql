@@ -65,5 +65,6 @@ values
   ('institution', '{"name":"Absensi Guru","subtitle":"PP DWK 3, Gebangan","logoDataUrl":""}'::jsonb),
   ('honor', '{"nominal":50000}'::jsonb),
   ('holidays_config', '{"weeklyOffDays":[5]}'::jsonb),
-  ('waha', '{"groupId":"","groupName":""}'::jsonb)
+  ('waha', '{"groupId":"","groupName":""}'::jsonb),
+  ('security', '{"enabled":false,"pinHash":""}'::jsonb)
 on conflict (key) do nothing;

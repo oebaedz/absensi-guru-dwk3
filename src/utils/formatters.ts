@@ -8,17 +8,18 @@ export function getDayOfWeekFromIso(dateStr: string): number {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
+export function formatDateDdMmYyyy(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return dateStr;
+  return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+}
+
 export function formatIndonesianDate(dateStr: string, withWeekday = true): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   if (!y || !m || !d) return dateStr;
-  const dateObj = new Date(Date.UTC(y, m - 1, d));
-  const formatted = new Intl.DateTimeFormat('id-ID', {
-    timeZone: 'UTC',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(dateObj);
+  const formatted = formatDateDdMmYyyy(dateStr);
   if (!withWeekday) return formatted;
+  const dateObj = new Date(Date.UTC(y, m - 1, d));
   const dayName = DAY_NAMES_ID[dateObj.getUTCDay()];
   return `${dayName}, ${formatted}`;
 }

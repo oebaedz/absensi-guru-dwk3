@@ -10,6 +10,7 @@ import {
   HeartPulse,
   Palmtree,
   PartyPopper,
+  Send,
   Trash2,
   UserCheck,
   XCircle,
@@ -24,6 +25,7 @@ import type {
   Teacher,
 } from '../types/attendance.ts';
 import { formatIndonesianDate, isHolidayDate, shiftIsoDate } from '../utils/formatters.ts';
+import { DatePickerField } from './DatePickerField.tsx';
 import { SubstituteModal } from './SubstituteModal.tsx';
 
 interface AttendanceTabProps {
@@ -48,6 +50,7 @@ interface AttendanceTabProps {
   onDeleteAttendance: (id: string) => Promise<void>;
   onAddActivity: (name: string) => Promise<Teacher>;
   onGoToSchedule: () => void;
+  onGoToReports: () => void;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
 }
 
@@ -97,10 +100,12 @@ export function AttendanceTab({
   onDeleteAttendance,
   onAddActivity,
   onGoToSchedule,
+  onGoToReports,
   onNotify,
 }: AttendanceTabProps) {
   const [overrideHoliday, setOverrideHoliday] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [modalTarget, setModalTarget] = useState<{
     class_name: string;
     teacher_name: string;
@@ -223,14 +228,14 @@ export function AttendanceTab({
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <input
-                type="date"
+              <DatePickerField
                 value={selectedDate}
-                onChange={(e) => {
+                onChange={(val) => {
                   setOverrideHoliday(false);
-                  if (e.target.value) onChangeDate(e.target.value);
+                  if (val) onChangeDate(val);
                 }}
-                className="bg-transparent px-1.5 py-1 text-center text-[13px] font-semibold text-[#0F291E] font-mono-nums focus:outline-none sm:px-2 sm:text-sm"
+                ariaLabel="Tanggal absensi"
+                className="px-2 py-1"
               />
               <button
                 type="button"
@@ -296,10 +301,20 @@ export function AttendanceTab({
               <motion.div
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900 sm:gap-2.5 sm:px-4 sm:py-2.5 sm:text-sm"
+                className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900 sm:gap-2.5 sm:px-4 sm:py-2.5 sm:text-sm"
               >
-                <PartyPopper className="h-4 w-4 shrink-0 text-emerald-600" />
-                <span>Semua kelas hari ini sudah tercatat. Rekap harian siap dikirim ke grup WhatsApp!</span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <PartyPopper className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>Semua kelas hari ini sudah tercatat. Rekap harian siap dikirim!</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onGoToReports}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap hover:bg-emerald-700"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Kirim Rekap WA
+                </button>
               </motion.div>
             )}
           </div>
@@ -381,22 +396,45 @@ export function AttendanceTab({
                   </div>
 
                   {existing && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={async () => {
-                        setBusyKey(sch.class_name);
-                        try {
-                          await onDeleteAttendance(existing.id);
-                        } finally {
-                          setBusyKey(null);
-                        }
-                      }}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
-                      title="Hapus absen kelas ini"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    confirmDeleteId === existing.id ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            setBusyKey(sch.class_name);
+                            try {
+                              await onDeleteAttendance(existing.id);
+                              setConfirmDeleteId(null);
+                            } catch (err) {
+                              onNotify(err instanceof Error ? err.message : 'Gagal menghapus absensi', 'error');
+                            } finally {
+                              setBusyKey(null);
+                            }
+                          }}
+                          className="rounded-lg bg-rose-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                        >
+                          Hapus?
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded-lg border border-[#DCE9E2] bg-white px-2 py-1 text-[11px] font-medium text-[#4B6B5C]"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setConfirmDeleteId(existing.id)}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                        title="Hapus absen kelas ini"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )
                   )}
                 </div>
 
@@ -470,7 +508,7 @@ export function AttendanceTab({
         currentKind={modalTarget?.currentKind}
         onAddActivity={onAddActivity}
         onClose={() => setModalTarget(null)}
-        onSelect={async (substituteName, kind, note) => {
+        onSelect={async (substituteName, kind) => {
           if (!modalTarget) return;
           const wasIncomplete = !recordByClass.has(modalTarget.class_name);
           await onSaveAttendance({
@@ -480,7 +518,7 @@ export function AttendanceTab({
             status: modalTarget.status,
             substitute: substituteName,
             substitute_kind: kind,
-            note,
+            note: '',
           });
           setModalTarget(null);
           if (wasIncomplete && recordedCount + 1 === totalCount) {

@@ -1,7 +1,14 @@
 import express from 'express';
 import { parseCanvaCsv } from '../src/utils/csvParser.ts';
 import type { AppSettings, AttendanceStatus, SubstituteKind, TeacherKind } from '../src/types/attendance.ts';
-import { createSessionToken, isPinEnabled, requireAuth, verifyAdminPin, verifySessionToken } from './core/auth.ts';
+import {
+  createSessionToken,
+  getAuthStatus,
+  hashPin,
+  requireAuth,
+  verifyPinHash,
+  verifySessionToken,
+} from './core/auth.ts';
 import {
   addClass,
   addTeacher,
@@ -12,7 +19,10 @@ import {
   deleteSchedule,
   deleteTeacher,
   getBootstrapData,
+  getSecurityConfig,
   importParsedCsv,
+  renameClass,
+  saveSecurityConfig,
   updateSettingKey,
   updateTeacher,
   upsertAttendance,
@@ -36,32 +46,76 @@ app.use(express.json({ limit: '6mb' }));
 // Public auth status & login
 app.get('/api/auth/status', async (req, res) => {
   try {
-    const pinEnabled = isPinEnabled();
+    const { pinEnabled, hasPin } = await getAuthStatus();
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const authenticated = !pinEnabled || (Boolean(token) && verifySessionToken(token));
-    res.json({ pinEnabled, authenticated });
+    res.json({ pinEnabled, hasPin, authenticated });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Server error' });
   }
 });
 
-app.post('/api/auth/login', (req, res) => {
-  if (!isPinEnabled()) {
-    res.json({ pinEnabled: false, token: null });
-    return;
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const cfg = await getSecurityConfig();
+    if (!cfg.enabled || !cfg.pinHash) {
+      res.json({ pinEnabled: false, token: null });
+      return;
+    }
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin : '';
+    if (!pin || !verifyPinHash(pin, cfg.pinHash)) {
+      res.status(401).json({ error: 'PIN Admin tidak valid.' });
+      return;
+    }
+    const token = createSessionToken();
+    res.json({ pinEnabled: true, token });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal login PIN' });
   }
-  const pin = typeof req.body?.pin === 'string' ? req.body.pin : '';
-  if (!pin || !verifyAdminPin(pin)) {
-    res.status(401).json({ error: 'PIN Admin tidak valid.' });
-    return;
-  }
-  const token = createSessionToken();
-  res.json({ pinEnabled: true, token });
 });
 
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, pinEnabled: isPinEnabled() });
+app.post('/api/auth/pin-settings', requireAuth, async (req, res) => {
+  try {
+    const current = await getSecurityConfig();
+    const enabled = Boolean(req.body?.enabled);
+    const newPin = typeof req.body?.newPin === 'string' ? req.body.newPin.trim() : '';
+
+    let nextHash = current.pinHash;
+    if (newPin) {
+      if (newPin.length < 4 || newPin.length > 12) {
+        res.status(400).json({ error: 'PIN harus terdiri dari 4 hingga 12 karakter.' });
+        return;
+      }
+      nextHash = hashPin(newPin);
+    }
+
+    if (enabled && !nextHash) {
+      res.status(400).json({ error: 'Masukkan PIN baru minimal 4 karakter untuk mengaktifkan kunci PIN.' });
+      return;
+    }
+
+    await saveSecurityConfig({ enabled, pinHash: nextHash });
+    const pinEnabled = enabled && Boolean(nextHash);
+    const token = pinEnabled ? createSessionToken() : null;
+    res.json({
+      ok: true,
+      pinEnabled,
+      hasPin: Boolean(nextHash),
+      token,
+    });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan pengaturan PIN' });
+  }
+});
+
+app.get('/api/health', async (_req, res) => {
+  try {
+    const { pinEnabled } = await getAuthStatus();
+    res.json({ ok: true, pinEnabled });
+  } catch {
+    res.json({ ok: true, pinEnabled: false });
+  }
 });
 
 // Bootstrap data
@@ -117,6 +171,16 @@ app.post('/api/classes', requireAuth, async (req, res) => {
     res.status(201).json(created);
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan kelas' });
+  }
+});
+
+app.patch('/api/classes/:id', requireAuth, async (req, res) => {
+  try {
+    const name = typeof req.body?.name === 'string' ? req.body.name : '';
+    const updated = await renameClass(req.params.id, name);
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal mengubah nama kelas' });
   }
 });
 

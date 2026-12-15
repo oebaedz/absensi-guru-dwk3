@@ -11,7 +11,7 @@ interface SubstituteModalProps {
   teachers: Teacher[];
   currentSubstitute?: string;
   currentKind?: SubstituteKind;
-  onSelect: (substituteName: string, kind: 'guru' | 'kegiatan', note: string) => Promise<void>;
+  onSelect: (substituteName: string, kind: 'guru' | 'kegiatan') => Promise<void>;
   onAddActivity: (name: string) => Promise<Teacher>;
   onClose: () => void;
 }
@@ -30,7 +30,6 @@ export function SubstituteModal({
 }: SubstituteModalProps) {
   const [tab, setTab] = useState<'guru' | 'kegiatan'>(currentKind === 'kegiatan' ? 'kegiatan' : 'guru');
   const [search, setSearch] = useState('');
-  const [note, setNote] = useState('');
   const [newActivityName, setNewActivityName] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -62,9 +61,8 @@ export function SubstituteModal({
   async function handlePick(name: string, kind: 'guru' | 'kegiatan') {
     setSubmitting(true);
     try {
-      await onSelect(name, kind, note);
+      await onSelect(name, kind);
       setSearch('');
-      setNote('');
     } finally {
       setSubmitting(false);
     }
@@ -78,7 +76,7 @@ export function SubstituteModal({
     try {
       const created = await onAddActivity(clean);
       setNewActivityName('');
-      await onSelect(created.name, 'kegiatan', note);
+      await onSelect(created.name, 'kegiatan');
     } finally {
       setSubmitting(false);
     }
@@ -162,7 +160,7 @@ export function SubstituteModal({
               />
             </div>
 
-            <div className="mt-3 max-h-52 space-y-1.5 overflow-y-auto pr-1 sm:max-h-56 sm:space-y-2">
+            <div className="mt-3 max-h-60 space-y-1.5 overflow-y-auto pr-1 sm:max-h-64 sm:space-y-2">
               {tab === 'guru' ? (
                 guruList.length > 0 ? (
                   guruList.map((t) => {
@@ -232,19 +230,6 @@ export function SubstituteModal({
                   </form>
                 </>
               )}
-            </div>
-
-            <div className="mt-3 border-t border-[#E6EFEA] pt-3">
-              <label className="mb-1 block text-[11px] font-medium text-[#4B6B5C] sm:text-xs">
-                Catatan singkat (opsional)
-              </label>
-              <input
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Mis. Tugas kitab / sakit demam..."
-                className="w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-[13px] text-[#0F291E] placeholder:text-[#7E9A8C] focus:border-emerald-500 focus:bg-white focus:outline-none sm:text-sm"
-              />
             </div>
           </motion.div>
         </motion.div>

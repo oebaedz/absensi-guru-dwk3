@@ -17,9 +17,13 @@ import type {
   TeacherKind,
 } from '../../src/types/attendance.ts';
 import { parseCanvaCsv } from '../../src/utils/csvParser.ts';
-import { isPinEnabled } from './auth.ts';
 import { getTodayWib } from './time.ts';
 import { getWahaSessionName, isWahaConfigured } from './waha.ts';
+
+export interface SecurityConfig {
+  enabled: boolean;
+  pinHash: string;
+}
 
 interface LocalDbSchema {
   teachers: Teacher[];
@@ -28,7 +32,13 @@ interface LocalDbSchema {
   attendances: AttendanceRecord[];
   holidays: HolidayRecord[];
   settings: AppSettings;
+  security: SecurityConfig;
 }
+
+const DEFAULT_SECURITY: SecurityConfig = {
+  enabled: false,
+  pinHash: '',
+};
 
 const DEFAULT_SETTINGS: AppSettings = {
   institution: {
@@ -132,6 +142,7 @@ function buildSeededLocalDb(): LocalDbSchema {
     attendances,
     holidays: [],
     settings: structuredClone(DEFAULT_SETTINGS),
+    security: structuredClone(DEFAULT_SECURITY),
   };
 }
 
@@ -162,6 +173,10 @@ function readLocalDb(): LocalDbSchema {
         holidays_config: { ...DEFAULT_SETTINGS.holidays_config, ...(parsed.settings?.holidays_config || {}) },
         waha: { ...DEFAULT_SETTINGS.waha, ...(parsed.settings?.waha || {}) },
       },
+      security: {
+        enabled: Boolean(parsed.security?.enabled),
+        pinHash: typeof parsed.security?.pinHash === 'string' ? parsed.security.pinHash : '',
+      },
     };
   } catch {
     const seeded = buildSeededLocalDb();
@@ -186,28 +201,31 @@ async function ensureSupabaseSeeded(sb: SupabaseClient): Promise<void> {
 
   const seeded = buildSeededLocalDb();
   if (seeded.teachers.length > 0) {
-    await sb
+    const { error: tErr } = await sb
       .from('gbg_teachers')
       .upsert(
         seeded.teachers.map((t) => ({ name: t.name, kind: t.kind, is_active: t.is_active })),
         { onConflict: 'name' }
       );
+    if (tErr) throw new Error(`Gagal seeding gbg_teachers: ${tErr.message}`);
   }
   if (seeded.classes.length > 0) {
-    await sb
+    const { error: cErr } = await sb
       .from('gbg_classes')
       .upsert(
         seeded.classes.map((c) => ({ name: c.name, sort_order: c.sort_order })),
         { onConflict: 'name' }
       );
+    if (cErr) throw new Error(`Gagal seeding gbg_classes: ${cErr.message}`);
   }
   if (seeded.schedules.length > 0) {
-    await sb
+    const { error: sErr } = await sb
       .from('gbg_schedules')
       .upsert(
         seeded.schedules.map((s) => ({ class_name: s.class_name, teacher_name: s.teacher_name, day: s.day })),
         { onConflict: 'class_name' }
       );
+    if (sErr) throw new Error(`Gagal seeding gbg_schedules: ${sErr.message}`);
   }
   if (seeded.attendances.length > 0) {
     const chunkSize = 250;
@@ -221,23 +239,55 @@ async function ensureSupabaseSeeded(sb: SupabaseClient): Promise<void> {
         substitute_kind: a.substitute_kind,
         note: a.note || '',
       }));
-      await sb.from('gbg_attendances').upsert(chunk, { onConflict: 'date,class_name' });
+      const { error: aErr } = await sb.from('gbg_attendances').upsert(chunk, { onConflict: 'date,class_name' });
+      if (aErr) throw new Error(`Gagal seeding gbg_attendances: ${aErr.message}`);
     }
   }
 }
 
-export async function getBootstrapData(): Promise<AppBootstrapData> {
+export async function getSecurityConfig(): Promise<SecurityConfig> {
   const sb = getSupabaseClient();
-  const meta = {
-    storageMode: (sb ? 'supabase' : 'local') as 'local' | 'supabase',
-    pinEnabled: isPinEnabled(),
-    wahaConfigured: isWahaConfigured(),
-    wahaSession: getWahaSessionName(),
-    todayWib: getTodayWib(),
-  };
-
   if (!sb) {
     const db = readLocalDb();
+    return db.security;
+  }
+  const { data, error } = await sb
+    .from('gbg_settings')
+    .select('value')
+    .eq('key', 'security')
+    .maybeSingle();
+  if (error) {
+    throw new Error(`Gagal memuat pengaturan PIN dari Supabase: ${error.message}`);
+  }
+  const raw = (data?.value || {}) as Partial<SecurityConfig>;
+  return {
+    enabled: Boolean(raw.enabled),
+    pinHash: typeof raw.pinHash === 'string' ? raw.pinHash : '',
+  };
+}
+
+export async function saveSecurityConfig(cfg: SecurityConfig): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    db.security = { enabled: cfg.enabled, pinHash: cfg.pinHash };
+    writeLocalDb(db);
+    return;
+  }
+  const { error } = await sb
+    .from('gbg_settings')
+    .upsert(
+      { key: 'security', value: { enabled: cfg.enabled, pinHash: cfg.pinHash }, updated_at: new Date().toISOString() },
+      { onConflict: 'key' }
+    );
+  if (error) throw new Error(`Gagal menyimpan pengaturan PIN: ${error.message}`);
+}
+
+export async function getBootstrapData(): Promise<AppBootstrapData> {
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const hasPin = Boolean(db.security.pinHash);
     return {
       teachers: db.teachers,
       classes: db.classes,
@@ -245,7 +295,14 @@ export async function getBootstrapData(): Promise<AppBootstrapData> {
       attendances: db.attendances,
       holidays: db.holidays,
       settings: db.settings,
-      meta,
+      meta: {
+        storageMode: 'local',
+        pinEnabled: db.security.enabled && hasPin,
+        hasPin,
+        wahaConfigured: isWahaConfigured(),
+        wahaSession: getWahaSessionName(),
+        todayWib: getTodayWib(),
+      },
     };
   }
 
@@ -259,6 +316,12 @@ export async function getBootstrapData(): Promise<AppBootstrapData> {
     sb.from('gbg_settings').select('*'),
   ]);
 
+  if (teachersRes.error) throw new Error(`Gagal membaca gbg_teachers: ${teachersRes.error.message}`);
+  if (classesRes.error) throw new Error(`Gagal membaca gbg_classes: ${classesRes.error.message}`);
+  if (schedulesRes.error) throw new Error(`Gagal membaca gbg_schedules: ${schedulesRes.error.message}`);
+  if (holidaysRes.error) throw new Error(`Gagal membaca gbg_holidays: ${holidaysRes.error.message}`);
+  if (settingsRes.error) throw new Error(`Gagal membaca gbg_settings: ${settingsRes.error.message}`);
+
   // Fetch all attendance rows with pagination (Supabase default max 1000/page)
   const allAttendances: AttendanceRecord[] = [];
   let from = 0;
@@ -269,7 +332,7 @@ export async function getBootstrapData(): Promise<AppBootstrapData> {
       .select('*')
       .order('date', { ascending: false })
       .range(from, from + pageSize - 1);
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(`Gagal membaca gbg_attendances: ${error.message}`);
     if (!data || data.length === 0) break;
     allAttendances.push(...(data as AttendanceRecord[]));
     if (data.length < pageSize) break;
@@ -280,6 +343,10 @@ export async function getBootstrapData(): Promise<AppBootstrapData> {
   for (const row of settingsRes.data || []) {
     settingsMap.set(row.key as string, row.value);
   }
+
+  const rawSec = (settingsMap.get('security') as Partial<SecurityConfig>) || {};
+  const hasPin = Boolean(typeof rawSec.pinHash === 'string' && rawSec.pinHash);
+  const pinEnabled = Boolean(rawSec.enabled) && hasPin;
 
   const settings: AppSettings = {
     institution: {
@@ -307,7 +374,14 @@ export async function getBootstrapData(): Promise<AppBootstrapData> {
     attendances: allAttendances,
     holidays: (holidaysRes.data || []) as HolidayRecord[],
     settings,
-    meta,
+    meta: {
+      storageMode: 'supabase',
+      pinEnabled,
+      hasPin,
+      wahaConfigured: isWahaConfigured(),
+      wahaSession: getWahaSessionName(),
+      todayWib: getTodayWib(),
+    },
   };
 }
 
@@ -350,24 +424,43 @@ export async function updateTeacher(
   updates: { is_active?: boolean; kind?: TeacherKind; name?: string }
 ): Promise<Teacher> {
   const sb = getSupabaseClient();
+  const cleanName = updates.name?.trim();
   if (!sb) {
     const db = readLocalDb();
     const target = db.teachers.find((t) => t.id === id);
     if (!target) throw new Error('Data guru/kegiatan tidak ditemukan');
+    const oldName = target.name;
     if (typeof updates.is_active === 'boolean') target.is_active = updates.is_active;
     if (updates.kind) target.kind = updates.kind;
-    if (updates.name?.trim()) target.name = updates.name.trim();
+    if (cleanName && cleanName !== oldName) {
+      target.name = cleanName;
+      for (const s of db.schedules) {
+        if (s.teacher_name === oldName) s.teacher_name = cleanName;
+      }
+    }
     writeLocalDb(db);
     return target;
   }
 
+  const { data: existingRow, error: fetchErr } = await sb
+    .from('gbg_teachers')
+    .select('*')
+    .eq('id', id)
+    .single();
+  if (fetchErr) throw new Error(fetchErr.message);
+  const oldName = (existingRow as Teacher).name;
+
   const payload: Record<string, unknown> = {};
   if (typeof updates.is_active === 'boolean') payload.is_active = updates.is_active;
   if (updates.kind) payload.kind = updates.kind;
-  if (updates.name?.trim()) payload.name = updates.name.trim();
+  if (cleanName) payload.name = cleanName;
 
   const { data, error } = await sb.from('gbg_teachers').update(payload).eq('id', id).select().single();
   if (error) throw new Error(error.message);
+
+  if (cleanName && cleanName !== oldName) {
+    await sb.from('gbg_schedules').update({ teacher_name: cleanName }).eq('teacher_name', oldName);
+  }
   return data as Teacher;
 }
 
@@ -408,6 +501,47 @@ export async function addClass(name: string): Promise<ClassItem> {
     .select()
     .single();
   if (error) throw new Error(error.message);
+  return data as ClassItem;
+}
+
+export async function renameClass(id: string, name: string): Promise<ClassItem> {
+  const cleanName = name.trim();
+  if (!cleanName) throw new Error('Nama kelas tidak boleh kosong');
+  const sb = getSupabaseClient();
+  if (!sb) {
+    const db = readLocalDb();
+    const target = db.classes.find((c) => c.id === id);
+    if (!target) throw new Error('Kelas tidak ditemukan');
+    const oldName = target.name;
+    target.name = cleanName;
+    if (oldName !== cleanName) {
+      for (const s of db.schedules) {
+        if (s.class_name === oldName) s.class_name = cleanName;
+      }
+    }
+    writeLocalDb(db);
+    return target;
+  }
+
+  const { data: existingRow, error: fetchErr } = await sb
+    .from('gbg_classes')
+    .select('*')
+    .eq('id', id)
+    .single();
+  if (fetchErr) throw new Error(fetchErr.message);
+  const oldName = (existingRow as ClassItem).name;
+
+  const { data, error } = await sb
+    .from('gbg_classes')
+    .update({ name: cleanName })
+    .eq('id', id)
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+
+  if (oldName !== cleanName) {
+    await sb.from('gbg_schedules').update({ class_name: cleanName }).eq('class_name', oldName);
+  }
   return data as ClassItem;
 }
 
@@ -581,6 +715,8 @@ export async function bulkMarkAllPresent(date: string): Promise<AttendanceRecord
     sb.from('gbg_schedules').select('*'),
     sb.from('gbg_attendances').select('*').eq('date', date),
   ]);
+  if (schedRes.error) throw new Error(schedRes.error.message);
+  if (attRes.error) throw new Error(attRes.error.message);
   const schedules = (schedRes.data || []) as Schedule[];
   const existingMap = new Set(((attRes.data || []) as AttendanceRecord[]).map((a) => a.class_name));
   const toInsert = schedules
@@ -600,7 +736,8 @@ export async function bulkMarkAllPresent(date: string): Promise<AttendanceRecord
     const { error } = await sb.from('gbg_attendances').insert(toInsert);
     if (error) throw new Error(error.message);
   }
-  const { data } = await sb.from('gbg_attendances').select('*').eq('date', date);
+  const { data, error: fetchBackErr } = await sb.from('gbg_attendances').select('*').eq('date', date);
+  if (fetchBackErr) throw new Error(fetchBackErr.message);
   return (data || []) as AttendanceRecord[];
 }
 

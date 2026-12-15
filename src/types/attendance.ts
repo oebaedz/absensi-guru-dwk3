@@ -84,6 +84,7 @@ export interface AppBootstrapData {
   meta: {
     storageMode: 'local' | 'supabase';
     pinEnabled: boolean;
+    hasPin: boolean;
     wahaConfigured: boolean;
     wahaSession: string;
     todayWib: string;
