@@ -5,6 +5,7 @@ import type {
   AttendanceStatus,
   ClassItem,
   HolidayRecord,
+  InstitutionSettings,
   Schedule,
   SubstituteKind,
   Teacher,
@@ -69,7 +70,12 @@ async function apiRequest<T>(url: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   authStatus: () =>
-    apiRequest<{ pinEnabled: boolean; hasPin: boolean; authenticated: boolean }>('/api/auth/status'),
+    apiRequest<{
+      pinEnabled: boolean;
+      hasPin: boolean;
+      authenticated: boolean;
+      institution?: InstitutionSettings;
+    }>('/api/auth/status'),
   authLogin: (pin: string) =>
     apiRequest<{ pinEnabled: boolean; token: string | null }>('/api/auth/login', {
       method: 'POST',

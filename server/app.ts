@@ -19,6 +19,7 @@ import {
   deleteSchedule,
   deleteTeacher,
   getBootstrapData,
+  getPublicInstitution,
   getSecurityConfig,
   importParsedCsv,
   renameClass,
@@ -46,11 +47,14 @@ app.use(express.json({ limit: '6mb' }));
 // Public auth status & login
 app.get('/api/auth/status', async (req, res) => {
   try {
-    const { pinEnabled, hasPin } = await getAuthStatus();
+    const [{ pinEnabled, hasPin }, institution] = await Promise.all([
+      getAuthStatus(),
+      getPublicInstitution(),
+    ]);
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const authenticated = !pinEnabled || (Boolean(token) && verifySessionToken(token));
-    res.json({ pinEnabled, hasPin, authenticated });
+    res.json({ pinEnabled, hasPin, authenticated, institution });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Server error' });
   }

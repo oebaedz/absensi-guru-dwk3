@@ -7,6 +7,8 @@ import {
   Download,
   FileText,
   Image as ImageIcon,
+  ImageOff,
+  Palmtree,
   Printer,
   Send,
   UserCheck,
@@ -357,9 +359,40 @@ export function ReportsTab({
     includeHonorInMonthlyWa,
   ]);
 
+  const emptyImageReason = useMemo(() => {
+    if (mode === 'harian' && dailyRecords.length === 0) {
+      return dailyHoliday.isHoliday
+        ? `Tanggal ini tercatat libur (${dailyHoliday.reason}). Gambar rekap tidak dibuat agar tidak salah kirim ke grup.`
+        : 'Belum ada data absensi pada tanggal ini. Isi absensi terlebih dahulu agar gambar rekap dapat dibuat dan dikirim.';
+    }
+    if (mode === 'mingguan' && weeklyRows.length === 0) {
+      return 'Belum ada data absensi dalam rentang minggu ini. Gambar rekap belum tersedia untuk dikirim.';
+    }
+    if (mode === 'bulanan' && monthlyRows.length === 0) {
+      return 'Belum ada data absensi pada bulan ini. Gambar rekap belum tersedia untuk dikirim.';
+    }
+    if (mode === 'honor' && honorSummary.paidList.length === 0) {
+      return 'Belum ada guru pengganti berbayar pada bulan ini. Gambar rekap honor belum tersedia untuk dikirim.';
+    }
+    return null;
+  }, [
+    mode,
+    dailyRecords.length,
+    dailyHoliday.isHoliday,
+    dailyHoliday.reason,
+    weeklyRows.length,
+    monthlyRows.length,
+    honorSummary.paidList.length,
+  ]);
+
   // Render PNG preview when in image mode or data changes
   useEffect(() => {
     if (waFormat !== 'image') return;
+    if (emptyImageReason) {
+      setPreviewImageUrl('');
+      setRenderingImage(false);
+      return;
+    }
     let cancelled = false;
     setRenderingImage(true);
 
@@ -475,6 +508,7 @@ export function ReportsTab({
     monthlyStats,
     honorNominal,
     honorSummary,
+    emptyImageReason,
   ]);
 
   async function handleCopyWa() {
@@ -498,6 +532,10 @@ export function ReportsTab({
   }
 
   async function handleSendToGroup() {
+    if (waFormat === 'image' && emptyImageReason) {
+      onNotify('Data rekap masih kosong, gambar tidak dapat dikirim.', 'error');
+      return;
+    }
     if (!wahaGroup.groupId) {
       onNotify('Pilih grup WA tujuan terlebih dahulu di Pengaturan WAHA', 'error');
       onGoToWahaSettings();
@@ -1344,42 +1382,64 @@ export function ReportsTab({
 
           {waFormat === 'image' ? (
             <div className="mt-3 space-y-3">
-              <div className="overflow-hidden rounded-xl border border-[#DCE9E2] bg-[#F6FAF8] p-2">
-                {renderingImage ? (
-                  <div className="flex h-52 items-center justify-center text-xs font-medium text-[#4B6B5C] sm:h-64">
-                    Menyiapkan pratinjau gambar...
+              {emptyImageReason ? (
+                <div className="flex min-h-[220px] flex-col items-center justify-center rounded-xl border border-dashed border-[#CBE0D5] bg-[#F6FAF8] px-5 py-7 text-center sm:min-h-[260px]">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#DCE9E2] bg-white text-[#5A7A6A]">
+                    {mode === 'harian' && dailyHoliday.isHoliday ? (
+                      <Palmtree className="h-5 w-5 text-sky-600" />
+                    ) : (
+                      <ImageOff className="h-5 w-5" />
+                    )}
                   </div>
-                ) : previewImageUrl ? (
-                  <img
-                    src={previewImageUrl}
-                    alt="Pratinjau gambar rekap absensi"
-                    className="max-h-[19rem] w-full rounded-lg object-contain sm:max-h-[26rem]"
-                  />
-                ) : (
-                  <div className="flex h-36 items-center justify-center text-xs text-[#6B8A7B]">
-                    Pratinjau gambar belum tersedia.
+                  <p className="font-display mt-3 text-sm font-bold text-[#0F291E] sm:text-base">
+                    {mode === 'harian' && dailyHoliday.isHoliday
+                      ? 'Hari Libur · Gambar Tidak Dibuat'
+                      : 'Belum Ada Data untuk Rekap Gambar'}
+                  </p>
+                  <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-[#4B6B5C]">
+                    {emptyImageReason}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="overflow-hidden rounded-xl border border-[#DCE9E2] bg-[#F6FAF8] p-2">
+                    {renderingImage ? (
+                      <div className="flex h-52 items-center justify-center text-xs font-medium text-[#4B6B5C] sm:h-64">
+                        Menyiapkan pratinjau gambar...
+                      </div>
+                    ) : previewImageUrl ? (
+                      <img
+                        src={previewImageUrl}
+                        alt="Pratinjau gambar rekap absensi"
+                        className="max-h-[19rem] w-full rounded-lg object-contain sm:max-h-[26rem]"
+                      />
+                    ) : (
+                      <div className="flex h-36 items-center justify-center text-xs text-[#6B8A7B]">
+                        Pratinjau gambar belum tersedia.
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
 
-              <div>
-                <label className="block text-[11px] font-medium text-[#4B6B5C] sm:text-xs">
-                  Caption Gambar (opsional)
-                </label>
-                <input
-                  type="text"
-                  value={waCaption}
-                  onChange={(e) => setWaCaption(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-xs text-[#0F291E] focus:border-emerald-500 focus:bg-white focus:outline-none"
-                />
-              </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#4B6B5C] sm:text-xs">
+                      Caption Gambar (opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={waCaption}
+                      onChange={(e) => setWaCaption(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-xs text-[#0F291E] focus:border-emerald-500 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                </>
+              )}
 
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={!previewImageUrl}
+                  disabled={!previewImageUrl || Boolean(emptyImageReason)}
                   onClick={handleDownloadPng}
-                  className="flex items-center justify-center gap-1.5 rounded-xl border border-[#DCE9E2] bg-white px-3 py-2 text-xs font-semibold text-[#0F291E] hover:bg-[#F1F6F3] disabled:opacity-50 sm:px-3.5 sm:py-2.5 sm:text-sm"
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-[#DCE9E2] bg-white px-3 py-2 text-xs font-semibold text-[#0F291E] whitespace-nowrap hover:bg-[#F1F6F3] disabled:cursor-not-allowed disabled:opacity-50 sm:px-3.5 sm:py-2.5 sm:text-sm"
                 >
                   <Download className="h-4 w-4" />
                   Unduh PNG
@@ -1387,9 +1447,9 @@ export function ReportsTab({
 
                 <button
                   type="button"
-                  disabled={sendingWa || !previewImageUrl}
+                  disabled={sendingWa || !previewImageUrl || Boolean(emptyImageReason)}
                   onClick={handleSendToGroup}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60 sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm"
                 >
                   <Send className="h-4 w-4" />
                   {sendingWa ? 'Mengirim...' : 'Kirim Gambar WA'}

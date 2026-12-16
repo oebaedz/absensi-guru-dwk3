@@ -10,6 +10,7 @@ import type {
   AttendanceStatus,
   ClassItem,
   HolidayRecord,
+  InstitutionSettings,
   ParsedCsvSummary,
   Schedule,
   SubstituteKind,
@@ -281,6 +282,35 @@ export async function saveSecurityConfig(cfg: SecurityConfig): Promise<void> {
       { onConflict: 'key' }
     );
   if (error) throw new Error(`Gagal menyimpan pengaturan PIN: ${error.message}`);
+}
+
+export async function getPublicInstitution(): Promise<InstitutionSettings> {
+  const sb = getSupabaseClient();
+  if (!sb) {
+    try {
+      const db = readLocalDb();
+      return {
+        ...DEFAULT_SETTINGS.institution,
+        ...(db.settings?.institution || {}),
+      };
+    } catch {
+      return DEFAULT_SETTINGS.institution;
+    }
+  }
+  try {
+    const { data, error } = await sb
+      .from('gbg_settings')
+      .select('value')
+      .eq('key', 'institution')
+      .maybeSingle();
+    if (error || !data?.value) return DEFAULT_SETTINGS.institution;
+    return {
+      ...DEFAULT_SETTINGS.institution,
+      ...(data.value as Partial<InstitutionSettings>),
+    };
+  } catch {
+    return DEFAULT_SETTINGS.institution;
+  }
 }
 
 export async function getBootstrapData(): Promise<AppBootstrapData> {

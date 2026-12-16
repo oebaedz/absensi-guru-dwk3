@@ -48,6 +48,11 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [authLocked, setAuthLocked] = useState(false);
+  const [institutionPreview, setInstitutionPreview] = useState<InstitutionSettings>({
+    name: 'Absensi Guru',
+    subtitle: 'PP DWK 3, Gebangan',
+    logoDataUrl: '',
+  });
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [toast, setToast] = useState<{ msg: string; tone: 'success' | 'error' } | null>(null);
@@ -64,6 +69,9 @@ export default function App() {
     setError(null);
     try {
       const auth = await api.authStatus();
+      if (auth.institution) {
+        setInstitutionPreview(auth.institution);
+      }
       if (auth.pinEnabled && !auth.authenticated) {
         setAuthLocked(true);
         setLoading(false);
@@ -72,6 +80,7 @@ export default function App() {
       setAuthLocked(false);
       const boot = await api.bootstrap();
       setData(boot);
+      setInstitutionPreview(boot.settings.institution);
       setSelectedDate((prev) => prev || boot.meta.todayWib);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat aplikasi');
@@ -94,8 +103,8 @@ export default function App() {
   }, [loadBootstrap]);
 
   useEffect(() => {
-    if (!data?.settings?.institution) return;
-    const { name, subtitle, logoDataUrl } = data.settings.institution;
+    const activeInst = data?.settings?.institution || institutionPreview;
+    const { name, subtitle, logoDataUrl } = activeInst;
     const fullTitle = subtitle ? `${name} · ${subtitle}` : name;
     document.title = fullTitle;
 
@@ -117,7 +126,7 @@ export default function App() {
     if (ogTitle) ogTitle.content = fullTitle;
     const twTitle = document.querySelector<HTMLMetaElement>('meta[name="twitter:title"]');
     if (twTitle) twTitle.content = fullTitle;
-  }, [data?.settings?.institution]);
+  }, [data?.settings?.institution, institutionPreview]);
 
   async function handlePinSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -135,34 +144,62 @@ export default function App() {
   if (authLocked) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F6FAF8] p-4">
-        <div className="w-full max-w-sm rounded-2xl border border-[#DCE9E2] bg-white p-5 sm:p-6 shadow-sm">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
-            <Lock className="h-5 w-5" />
+        <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-[#DCE9E2] bg-white shadow-sm">
+          {/* Header Logo, Nama App & Instansi */}
+          <div className="flex items-center gap-3 border-b border-[#E6EFEA] bg-[#F8FBF9] px-5 py-4 sm:px-6">
+            {institutionPreview.logoDataUrl ? (
+              <img
+                src={institutionPreview.logoDataUrl}
+                alt={institutionPreview.name}
+                referrerPolicy="no-referrer"
+                className="h-11 w-11 shrink-0 rounded-xl border border-[#DCE9E2] bg-white object-cover"
+              />
+            ) : (
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 font-display text-lg font-bold text-white shadow-xs">
+                {institutionPreview.name.slice(0, 1).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="font-display truncate text-base font-bold leading-tight text-[#0F291E]">
+                {institutionPreview.name}
+              </p>
+              {institutionPreview.subtitle && (
+                <p className="mt-0.5 truncate text-xs font-medium text-[#4B6B5C]">
+                  {institutionPreview.subtitle}
+                </p>
+              )}
+            </div>
           </div>
-          <h1 className="font-display mt-3.5 text-center text-lg sm:text-xl font-bold text-[#0F291E]">
-            Masukkan PIN Admin
-          </h1>
-          <p className="mt-1 text-center text-xs text-[#4B6B5C]">
-            Masukkan PIN Admin untuk membuka akses absensi dan pengiriman WhatsApp.
-          </p>
-          <form onSubmit={handlePinSubmit} className="mt-4 space-y-3">
-            <input
-              type="password"
-              inputMode="numeric"
-              value={pinInput}
-              onChange={(e) => setPinInput(e.target.value)}
-              placeholder="PIN Admin..."
-              autoFocus
-              className="w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-4 py-2.5 text-center text-base sm:text-lg font-mono-nums tracking-widest focus:border-emerald-500 focus:bg-white focus:outline-none"
-            />
-            {pinError && <p className="text-center text-xs font-medium text-rose-600">{pinError}</p>}
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
-            >
-              Masuk
-            </button>
-          </form>
+
+          <div className="p-5 sm:p-6">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+              <Lock className="h-5 w-5" />
+            </div>
+            <h1 className="font-display mt-3 text-center text-lg font-bold text-[#0F291E] sm:text-xl">
+              Masukkan PIN Admin
+            </h1>
+            <p className="mt-1 text-center text-xs text-[#4B6B5C]">
+              Masukkan PIN Admin untuk membuka akses absensi dan pengiriman WhatsApp.
+            </p>
+            <form onSubmit={handlePinSubmit} className="mt-4 space-y-3">
+              <input
+                type="password"
+                inputMode="numeric"
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="PIN Admin..."
+                autoFocus
+                className="font-mono-nums w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-4 py-2.5 text-center text-base tracking-widest focus:border-emerald-500 focus:bg-white focus:outline-none sm:text-lg"
+              />
+              {pinError && <p className="text-center text-xs font-medium text-rose-600">{pinError}</p>}
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+              >
+                Masuk
+              </button>
+            </form>
+          </div>
         </div>
       </div>
     );
