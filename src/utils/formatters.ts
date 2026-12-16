@@ -2,6 +2,21 @@ import type { AttendanceRecord, HolidayRecord, InstitutionSettings } from '../ty
 
 export const DAY_NAMES_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', "Jum'at", 'Sabtu'];
 
+export const MONTH_NAMES_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
 export function getDayOfWeekFromIso(dateStr: string): number {
   const [y, m, d] = dateStr.split('-').map(Number);
   if (!y || !m || !d) return 0;
@@ -17,7 +32,8 @@ export function formatDateDdMmYyyy(dateStr: string): string {
 export function formatIndonesianDate(dateStr: string, withWeekday = true): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   if (!y || !m || !d) return dateStr;
-  const formatted = formatDateDdMmYyyy(dateStr);
+  const monthName = MONTH_NAMES_ID[m - 1] ?? String(m).padStart(2, '0');
+  const formatted = `${String(d).padStart(2, '0')} ${monthName} ${y}`;
   if (!withWeekday) return formatted;
   const dateObj = new Date(Date.UTC(y, m - 1, d));
   const dayName = DAY_NAMES_ID[dateObj.getUTCDay()];
@@ -27,12 +43,8 @@ export function formatIndonesianDate(dateStr: string, withWeekday = true): strin
 export function formatIndonesianMonth(monthStr: string): string {
   const [y, m] = monthStr.split('-').map(Number);
   if (!y || !m) return monthStr;
-  const dateObj = new Date(Date.UTC(y, m - 1, 1));
-  return new Intl.DateTimeFormat('id-ID', {
-    timeZone: 'UTC',
-    month: 'long',
-    year: 'numeric',
-  }).format(dateObj);
+  const monthName = MONTH_NAMES_ID[m - 1];
+  return monthName ? `${monthName} ${y}` : monthStr;
 }
 
 export function formatRupiah(amount: number): string {
@@ -68,7 +80,7 @@ export function buildDailyRecapText(params: {
   holidayReason?: string;
 }): string {
   const { date, records, institution, holidayReason } = params;
-  const header = `*REKAP ABSENSI HARIAN GURU*\n*${institution.name}* — ${institution.subtitle}\nTanggal: ${formatIndonesianDate(date)}`;
+  const header = `*REKAP ABSENSI HARIAN GURU*\n*${institution.name}* · ${institution.subtitle}\nTanggal: ${formatIndonesianDate(date)}`;
 
   if (records.length === 0) {
     if (holidayReason) {
@@ -117,7 +129,7 @@ export function buildWeeklyRecapText(params: {
   institution: InstitutionSettings;
 }): string {
   const { startDate, endDate, records, institution } = params;
-  const header = `*REKAP ABSENSI MINGGUAN GURU*\n*${institution.name}* — ${institution.subtitle}\nPeriode: ${formatIndonesianDate(startDate, false)} s/d ${formatIndonesianDate(endDate, false)}`;
+  const header = `*REKAP ABSENSI MINGGUAN GURU*\n*${institution.name}* · ${institution.subtitle}\nPeriode: ${formatIndonesianDate(startDate, false)} s/d ${formatIndonesianDate(endDate, false)}`;
 
   const filtered = records.filter((r) => r.date >= startDate && r.date <= endDate);
   if (filtered.length === 0) {
@@ -180,7 +192,7 @@ export function buildMonthlyRecapText(params: {
   includeHonor: boolean;
 }): string {
   const { month, records, institution, honorNominal, includeHonor } = params;
-  const header = `*REKAP ABSENSI BULANAN GURU*\n*${institution.name}* — ${institution.subtitle}\nBulan: ${formatIndonesianMonth(month)}`;
+  const header = `*REKAP ABSENSI BULANAN GURU*\n*${institution.name}* · ${institution.subtitle}\nBulan: ${formatIndonesianMonth(month)}`;
 
   const filtered = records.filter((r) => r.date.startsWith(month));
   if (filtered.length === 0) {

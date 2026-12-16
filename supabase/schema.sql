@@ -68,3 +68,65 @@ values
   ('waha', '{"groupId":"","groupName":""}'::jsonb),
   ('security', '{"enabled":false,"pinHash":""}'::jsonb)
 on conflict (key) do nothing;
+
+-- ============================================================================
+-- Row Level Security (RLS)
+-- Seluruh akses aplikasi berjalan lewat backend (SUPABASE_SERVICE_ROLE_KEY)
+-- yang otomatis melewati RLS. Akses publik langsung (anon / authenticated)
+-- ditutup total agar data absensi & hash PIN di gbg_settings aman.
+-- ============================================================================
+alter table public.gbg_teachers enable row level security;
+alter table public.gbg_classes enable row level security;
+alter table public.gbg_schedules enable row level security;
+alter table public.gbg_attendances enable row level security;
+alter table public.gbg_holidays enable row level security;
+alter table public.gbg_settings enable row level security;
+
+drop policy if exists "deny_public_gbg_teachers" on public.gbg_teachers;
+create policy "deny_public_gbg_teachers"
+  on public.gbg_teachers
+  for all
+  to anon, authenticated
+  using (false)
+  with check (false);
+
+drop policy if exists "deny_public_gbg_classes" on public.gbg_classes;
+create policy "deny_public_gbg_classes"
+  on public.gbg_classes
+  for all
+  to anon, authenticated
+  using (false)
+  with check (false);
+
+drop policy if exists "deny_public_gbg_schedules" on public.gbg_schedules;
+create policy "deny_public_gbg_schedules"
+  on public.gbg_schedules
+  for all
+  to anon, authenticated
+  using (false)
+  with check (false);
+
+drop policy if exists "deny_public_gbg_attendances" on public.gbg_attendances;
+create policy "deny_public_gbg_attendances"
+  on public.gbg_attendances
+  for all
+  to anon, authenticated
+  using (false)
+  with check (false);
+
+drop policy if exists "deny_public_gbg_holidays" on public.gbg_holidays;
+create policy "deny_public_gbg_holidays"
+  on public.gbg_holidays
+  for all
+  to anon, authenticated
+  using (false)
+  with check (false);
+
+drop policy if exists "deny_public_gbg_settings" on public.gbg_settings;
+create policy "deny_public_gbg_settings"
+  on public.gbg_settings
+  for all
+  to anon, authenticated
+  using (false)
+  with check (false);
+

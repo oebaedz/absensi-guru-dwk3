@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="appLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#0D9488" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#appLogoGrad)" />
+  <text
+    x="32"
+    y="44"
+    text-anchor="middle"
+    font-family="Plus Jakarta Sans, DM Sans, DejaVu Sans, system-ui, -apple-system, sans-serif"
+    font-size="36"
+    font-weight="800"
+    fill="#FFFFFF"
+  >A</text>
+</svg>

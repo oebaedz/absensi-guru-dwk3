@@ -95,8 +95,28 @@ export default function App() {
 
   useEffect(() => {
     if (!data?.settings?.institution) return;
-    const { name, subtitle } = data.settings.institution;
-    document.title = subtitle ? `${name} — ${subtitle}` : name;
+    const { name, subtitle, logoDataUrl } = data.settings.institution;
+    const fullTitle = subtitle ? `${name} · ${subtitle}` : name;
+    document.title = fullTitle;
+
+    const initial = (name.trim().slice(0, 1) || 'A').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'A';
+    const fallbackSvg = `data:image/svg+xml,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#10B981"/><stop offset="100%" stop-color="#0D9488"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="16" fill="url(#g)"/><text x="32" y="44" text-anchor="middle" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="36" font-weight="800" fill="#FFFFFF">${initial}</text></svg>`
+    )}`;
+    const iconHref = logoDataUrl || fallbackSvg;
+
+    document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]').forEach((el) => {
+      el.href = iconHref;
+    });
+    const appleIcon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    if (appleIcon) {
+      appleIcon.href = logoDataUrl || '/apple-touch-icon.png';
+    }
+
+    const ogTitle = document.querySelector<HTMLMetaElement>('meta[property="og:title"]');
+    if (ogTitle) ogTitle.content = fullTitle;
+    const twTitle = document.querySelector<HTMLMetaElement>('meta[name="twitter:title"]');
+    if (twTitle) twTitle.content = fullTitle;
   }, [data?.settings?.institution]);
 
   async function handlePinSubmit(e: React.FormEvent) {

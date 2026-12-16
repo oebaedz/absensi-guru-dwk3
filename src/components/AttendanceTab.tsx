@@ -381,18 +381,17 @@ export function AttendanceTab({
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-xs font-extrabold text-emerald-700 sm:text-sm">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-display flex items-baseline gap-1.5 truncate text-[15px] font-bold text-[#0F291E] sm:text-base">
+                      <span className="truncate">{existing?.teacher_name || sch.teacher_name}</span>
+                      <span className="shrink-0 text-[#8EA89A]">•</span>
+                      <span className="shrink-0 text-xs font-extrabold text-emerald-700 sm:text-sm">
                         Kelas {sch.class_name}
                       </span>
-                      {!existing && (
-                        <span className="text-[11px] font-medium text-slate-400">Belum diisi</span>
-                      )}
-                    </div>
-                    <h3 className="font-display mt-0.5 truncate text-[15px] font-bold text-[#0F291E] sm:text-lg">
-                      {existing?.teacher_name || sch.teacher_name}
                     </h3>
+                    {!existing && (
+                      <p className="mt-0.5 text-[11px] font-medium text-slate-400">Belum diisi</p>
+                    )}
                   </div>
 
                   {existing && (
