@@ -113,11 +113,33 @@ export function SettingsImportWahaTab({
     setLogoDataUrl(settings.institution.logoDataUrl);
   }, [settings.institution]);
 
+  function formatWaConnectionLabel(status: string): string {
+    switch (status) {
+      case 'WORKING':
+        return 'Terhubung';
+      case 'SCAN_QR_CODE':
+        return 'Menunggu Scan QR';
+      case 'STARTING':
+        return 'Menyiapkan Koneksi...';
+      case 'FAILED':
+        return 'Koneksi Gagal';
+      default:
+        return 'Belum Terhubung';
+    }
+  }
+
+  async function clearGroupIfDisconnected(st: WahaStatusResponse) {
+    if ((!st.configured || st.status !== 'WORKING') && (settings.waha.groupId || settings.waha.groupName)) {
+      await onUpdateWahaGroup({ groupId: '', groupName: '' }).catch(() => {});
+    }
+  }
+
   async function refreshWahaStatus() {
     setLoadingWaha(true);
     try {
       const st = await api.wahaStatus();
       setWahaStatus(st);
+      await clearGroupIfDisconnected(st);
       if (st.status === 'SCAN_QR_CODE') {
         const qr = await api.wahaQr();
         setQrDataUrl(qr.qrDataUrl);
@@ -127,6 +149,8 @@ export function SettingsImportWahaTab({
       if (st.status === 'WORKING') {
         const res = await api.wahaGroups().catch(() => ({ groups: [] }));
         setGroups(res.groups);
+      } else {
+        setGroups([]);
       }
     } finally {
       setLoadingWaha(false);
@@ -149,10 +173,13 @@ export function SettingsImportWahaTab({
           setQrDataUrl(null);
           const res = await api.wahaGroups().catch(() => ({ groups: [] }));
           setGroups(res.groups);
-          onNotify('WhatsApp WAHA berhasil terhubung!', 'success');
-        } else if (st.status === 'SCAN_QR_CODE') {
-          const qr = await api.wahaQr();
-          setQrDataUrl(qr.qrDataUrl);
+          onNotify('Notif WhatsApp berhasil terhubung!', 'success');
+        } else {
+          await clearGroupIfDisconnected(st);
+          if (st.status === 'SCAN_QR_CODE') {
+            const qr = await api.wahaQr();
+            setQrDataUrl(qr.qrDataUrl);
+          }
         }
       } catch {
         // silent poll failure
@@ -211,8 +238,8 @@ export function SettingsImportWahaTab({
             }`}
           >
             <QrCode className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-            <span className="sm:hidden">WhatsApp</span>
-            <span className="hidden sm:inline">WhatsApp (WAHA)</span>
+            <span className="sm:hidden">Notif WA</span>
+            <span className="hidden sm:inline">Notif WA</span>
           </button>
           <button
             type="button"
@@ -224,14 +251,13 @@ export function SettingsImportWahaTab({
             }`}
           >
             <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-            <span className="sm:hidden">Data CSV</span>
-            <span className="hidden sm:inline">Impor & Ekspor CSV</span>
+            <span className="sm:hidden">Backup</span>
+            <span className="hidden sm:inline">Backup Data</span>
           </button>
         </div>
 
         <p className="text-[11px] font-medium text-[#4B6B5C] sm:text-xs">
-          {meta.storageMode === 'supabase' ? 'Supabase (gbg_*)' : 'Mode Lokal'} ·{' '}
-          {meta.pinEnabled ? 'PIN Aktif' : 'PIN Nonaktif'}
+          {meta.pinEnabled ? 'Kunci PIN Aktif' : 'Kunci PIN Nonaktif'}
         </p>
       </div>
 
@@ -536,7 +562,7 @@ export function SettingsImportWahaTab({
         </div>
       )}
 
-      {/* Sub-tab 2: WAHA VPS Integration */}
+      {/* Sub-tab 2: Notif WA Integration */}
       {subTab === 'waha' && (
         <div className="max-w-2xl rounded-2xl border border-[#DCE9E2] bg-white p-3.5 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
@@ -544,10 +570,10 @@ export function SettingsImportWahaTab({
               <QrCode className="h-4 w-4 text-violet-600 sm:h-5 sm:w-5" />
               <div>
                 <h2 className="font-display text-base font-bold text-[#0F291E] sm:text-lg">
-                  Koneksi WhatsApp (WAHA VPS)
+                  Pengaturan Notif WA
                 </h2>
                 <p className="text-[11px] text-[#4B6B5C] sm:text-xs">
-                  Hubungkan nomor WhatsApp lewat scan QR dan pilih grup tujuan rekap.
+                  Hubungkan nomor WhatsApp pengirim lewat scan QR dan pilih grup tujuan rekap.
                 </p>
               </div>
             </div>
@@ -565,12 +591,9 @@ export function SettingsImportWahaTab({
 
           {!wahaStatus?.configured ? (
             <div className="mt-3.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-950 sm:mt-4 sm:p-4 sm:text-sm">
-              <p className="font-semibold">WAHA VPS belum dikonfigurasi di environment (.env)</p>
+              <p className="font-semibold">Notif WA belum aktif di server</p>
               <p className="mt-1 text-[11px] leading-relaxed text-amber-900 sm:text-xs">
-                Isi <span className="font-mono-nums font-semibold">WAHA_BASE_URL</span>,{' '}
-                <span className="font-mono-nums font-semibold">WAHA_API_KEY</span>, dan{' '}
-                <span className="font-mono-nums font-semibold">WAHA_SESSION</span> di file{' '}
-                <span className="font-mono-nums">.env</span> atau Vercel Environment Variables saat menuju production.
+                Layanan pengirim pesan WhatsApp belum dikonfigurasi pada pengaturan server. Anda tetap dapat mengunduh gambar PNG atau menyalin teks laporan secara manual.
               </p>
             </div>
           ) : (
@@ -578,7 +601,7 @@ export function SettingsImportWahaTab({
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6EFEA] bg-[#F8FBF9] p-3 sm:p-3.5">
                 <div className="text-[13px] sm:text-sm">
                   <p className="text-[11px] text-[#4B6B5C] sm:text-xs">
-                    Sesi: <strong className="text-[#0F291E]">{wahaStatus.session}</strong>
+                    Sesi Notif WA: <strong className="text-[#0F291E]">{wahaStatus.session}</strong>
                   </p>
                   <p className="mt-0.5 font-semibold text-[#0F291E]">
                     Status:{' '}
@@ -586,12 +609,12 @@ export function SettingsImportWahaTab({
                       className={
                         wahaStatus.status === 'WORKING'
                           ? 'text-emerald-700'
-                          : wahaStatus.status === 'SCAN_QR_CODE'
+                          : wahaStatus.status === 'SCAN_QR_CODE' || wahaStatus.status === 'STARTING'
                             ? 'text-amber-600'
                             : 'text-rose-600'
                       }
                     >
-                      {wahaStatus.status}
+                      {formatWaConnectionLabel(wahaStatus.status)}
                     </span>
                     {wahaStatus.me?.pushName ? ` (${wahaStatus.me.pushName})` : ''}
                   </p>
@@ -610,12 +633,12 @@ export function SettingsImportWahaTab({
                           const qr = await api.wahaQr();
                           setQrDataUrl(qr.qrDataUrl);
                         } catch (err) {
-                          onNotify(err instanceof Error ? err.message : 'Gagal memulai WAHA', 'error');
+                          onNotify(err instanceof Error ? err.message : 'Gagal memulai koneksi Notif WA', 'error');
                         } finally {
                           setLoadingWaha(false);
                         }
                       }}
-                      className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 sm:px-4"
+                      className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap hover:bg-emerald-700 sm:px-4"
                     >
                       Mulai & Tampilkan QR
                     </button>
@@ -629,11 +652,15 @@ export function SettingsImportWahaTab({
                           setWahaStatus(st);
                           setQrDataUrl(null);
                           setGroups([]);
+                          await onUpdateWahaGroup({ groupId: '', groupName: '' });
+                          onNotify('Koneksi Notif WA diputuskan dan grup tujuan direset', 'success');
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : 'Gagal memutuskan koneksi WA', 'error');
                         } finally {
                           setLoadingWaha(false);
                         }
                       }}
-                      className="flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 sm:px-3.5"
+                      className="flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 whitespace-nowrap hover:bg-rose-100 sm:px-3.5"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       Putuskan WA
@@ -646,7 +673,7 @@ export function SettingsImportWahaTab({
                 <div className="flex flex-col items-center rounded-xl border border-[#DCE9E2] bg-white p-4 text-center sm:p-5">
                   <img
                     src={qrDataUrl}
-                    alt="QR Code WhatsApp WAHA"
+                    alt="QR Code Notif WA"
                     className="h-44 w-44 rounded-xl border border-[#E6EFEA] sm:h-56 sm:w-56"
                   />
                   <p className="mt-3 text-[11px] font-medium text-[#4B6B5C] sm:text-xs">
@@ -711,7 +738,7 @@ export function SettingsImportWahaTab({
         </div>
       )}
 
-      {/* Sub-tab 3: CSV Importer & Exporter */}
+      {/* Sub-tab 3: Backup & Pulihkan */}
       {subTab === 'csv' && (
         <div className="rounded-2xl border border-[#DCE9E2] bg-white p-3.5 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
@@ -719,10 +746,10 @@ export function SettingsImportWahaTab({
               <FileSpreadsheet className="h-4 w-4 text-emerald-600 sm:h-5 sm:w-5" />
               <div>
                 <h2 className="font-display text-base font-bold text-[#0F291E] sm:text-lg">
-                  Impor & Ekspor CSV Canva Sheet
+                  Backup & Pulihkan Data
                 </h2>
                 <p className="text-[11px] text-[#4B6B5C] sm:text-xs">
-                  Data lama Anda sudah dimuat otomatis. Unggah file CSV lain atau ekspor cadangan kapan saja.
+                  Unduh cadangan data absensi & jadwal atau pulihkan dari file backup kapan saja.
                 </p>
               </div>
             </div>
@@ -730,10 +757,10 @@ export function SettingsImportWahaTab({
             <button
               type="button"
               onClick={handleExportCsv}
-              className="flex items-center gap-1.5 rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-xs font-semibold text-[#0F291E] hover:bg-white sm:gap-2 sm:px-4 sm:text-sm"
+              className="flex items-center gap-1.5 rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-3 py-2 text-xs font-semibold text-[#0F291E] whitespace-nowrap hover:bg-white sm:gap-2 sm:px-4 sm:text-sm"
             >
               <Download className="h-4 w-4" />
-              Ekspor Backup CSV
+              Unduh Backup Data
             </button>
           </div>
 
@@ -741,7 +768,7 @@ export function SettingsImportWahaTab({
             <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#B7D8C5] bg-[#F8FBF9] p-4 text-center transition-colors hover:border-emerald-500 hover:bg-emerald-50/40 sm:p-6 lg:col-span-5">
               <Upload className="h-7 w-7 text-emerald-600 sm:h-8 sm:w-8" />
               <p className="mt-2 text-xs font-semibold text-[#0F291E] sm:text-sm">
-                {csvFileName ? `File dipilih: ${csvFileName}` : 'Pilih File CSV Ekspor Canva Sheet'}
+                {csvFileName ? `File dipilih: ${csvFileName}` : 'Pilih File Backup (.csv)'}
               </p>
               <p className="mt-1 text-[11px] text-[#4B6B5C] sm:text-xs">
                 Otomatis membersihkan duplikat dan memisahkan Kegiatan Non-Honor
@@ -760,7 +787,7 @@ export function SettingsImportWahaTab({
             <div className="rounded-2xl border border-[#E6EFEA] bg-[#F9FCFA] p-3.5 sm:p-4 lg:col-span-7">
               {!csvPreview ? (
                 <div className="flex h-full items-center justify-center py-6 text-center text-xs text-[#6B8A7B] sm:py-8 sm:text-sm">
-                  Pilih file `.csv` di atas untuk melihat pratinjau data sebelum diimpor.
+                  Pilih file backup di atas untuk melihat pratinjau data sebelum dipulihkan.
                 </div>
               ) : (
                 <div className="space-y-3.5 sm:space-y-4">
@@ -836,18 +863,18 @@ export function SettingsImportWahaTab({
                           setCsvFileName('');
                           setCsvText('');
                           onNotify(
-                            `Impor berhasil: ${res.summary.importedAttendances} absensi, ${res.summary.importedTeachers} guru/kegiatan`,
+                            `Pemulihan berhasil: ${res.summary.importedAttendances} absensi, ${res.summary.importedTeachers} guru/kegiatan`,
                             'success'
                           );
                         } catch (err) {
-                          onNotify(err instanceof Error ? err.message : 'Gagal impor CSV', 'error');
+                          onNotify(err instanceof Error ? err.message : 'Gagal memulihkan data backup', 'error');
                         } finally {
                           setImporting(false);
                         }
                       }}
-                      className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60 sm:px-4 sm:text-sm"
+                      className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap hover:bg-emerald-700 disabled:opacity-60 sm:px-4 sm:text-sm"
                     >
-                      {importing ? 'Mengimpor...' : 'Jalankan Impor CSV'}
+                      {importing ? 'Memulihkan...' : 'Pulihkan Data Backup'}
                     </button>
                   </div>
                 </div>

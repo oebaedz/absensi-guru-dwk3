@@ -3,6 +3,7 @@ import {
   CalendarDays,
   CheckCircle2,
   ClipboardList,
+  Loader2,
   Lock,
   Send,
   Settings,
@@ -55,6 +56,8 @@ export default function App() {
   });
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [rememberDevice, setRememberDevice] = useState(true);
+  const [pinSubmitting, setPinSubmitting] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: 'success' | 'error' } | null>(null);
 
   const notify = useCallback((msg: string, tone: 'success' | 'error' = 'success') => {
@@ -130,14 +133,18 @@ export default function App() {
 
   async function handlePinSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (pinSubmitting || !pinInput.trim()) return;
     setPinError('');
+    setPinSubmitting(true);
     try {
-      const res = await api.authLogin(pinInput);
-      setAuthToken(res.token);
+      const res = await api.authLogin(pinInput, rememberDevice);
+      setAuthToken(res.token, rememberDevice);
       setPinInput('');
       await loadBootstrap();
     } catch (err) {
       setPinError(err instanceof Error ? err.message : 'PIN salah');
+    } finally {
+      setPinSubmitting(false);
     }
   }
 
@@ -186,17 +193,36 @@ export default function App() {
                 type="password"
                 inputMode="numeric"
                 value={pinInput}
+                disabled={pinSubmitting}
                 onChange={(e) => setPinInput(e.target.value)}
                 placeholder="PIN Admin..."
                 autoFocus
-                className="font-mono-nums w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-4 py-2.5 text-center text-base tracking-widest focus:border-emerald-500 focus:bg-white focus:outline-none sm:text-lg"
+                className="font-mono-nums w-full rounded-xl border border-[#DCE9E2] bg-[#F8FBF9] px-4 py-2.5 text-center text-base tracking-widest focus:border-emerald-500 focus:bg-white focus:outline-none disabled:opacity-60 sm:text-lg"
               />
+              <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-xs font-medium text-[#355646] select-none">
+                <input
+                  type="checkbox"
+                  checked={rememberDevice}
+                  disabled={pinSubmitting}
+                  onChange={(e) => setRememberDevice(e.target.checked)}
+                  className="h-4 w-4 rounded border-[#DCE9E2] accent-emerald-600"
+                />
+                <span>Ingat perangkat ini (tidak perlu PIN ulang)</span>
+              </label>
               {pinError && <p className="text-center text-xs font-medium text-rose-600">{pinError}</p>}
               <button
                 type="submit"
-                className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+                disabled={pinSubmitting || !pinInput.trim()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Masuk
+                {pinSubmitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Memverifikasi...</span>
+                  </>
+                ) : (
+                  'Masuk'
+                )}
               </button>
             </form>
           </div>
@@ -484,6 +510,10 @@ export default function App() {
                     onGoToWahaSettings={() => {
                       setSettingsSubTab('waha');
                       setActiveTab('pengaturan');
+                    }}
+                    onClearWahaGroup={async () => {
+                      const updated = await api.updateSettings('waha', { groupId: '', groupName: '' });
+                      setData((prev) => (prev ? { ...prev, settings: updated } : prev));
                     }}
                     onNotify={notify}
                     onUpdateHonor={async (nominal) => {

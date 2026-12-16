@@ -21,6 +21,7 @@ import type {
   Schedule,
   WahaGroupSettings,
 } from '../types/attendance.ts';
+import { api } from '../utils/api.ts';
 import {
   buildDailyRecapText,
   buildMonthlyRecapText,
@@ -54,6 +55,7 @@ interface ReportsTabProps {
     caption: string
   ) => Promise<void>;
   onGoToWahaSettings: () => void;
+  onClearWahaGroup?: () => Promise<void>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
 }
 
@@ -134,6 +136,7 @@ export function ReportsTab({
   onSendWaha,
   onSendWahaImage,
   onGoToWahaSettings,
+  onClearWahaGroup,
   onNotify,
 }: ReportsTabProps) {
   const [mode, setMode] = useState<ReportMode>('harian');
@@ -155,6 +158,24 @@ export function ReportsTab({
   useEffect(() => {
     setHonorInput(String(honorNominal));
   }, [honorNominal]);
+
+  useEffect(() => {
+    if (!wahaGroup.groupId && !wahaGroup.groupName) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const st = await api.wahaStatus();
+        if (!cancelled && (!st.configured || st.status !== 'WORKING')) {
+          await onClearWahaGroup?.();
+        }
+      } catch {
+        // ignore network check failure
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [wahaGroup.groupId, wahaGroup.groupName]);
 
   const dailyRecords = useMemo(
     () =>
@@ -537,7 +558,7 @@ export function ReportsTab({
       return;
     }
     if (!wahaGroup.groupId) {
-      onNotify('Pilih grup WA tujuan terlebih dahulu di Pengaturan WAHA', 'error');
+      onNotify('Hubungkan Notif WA dan pilih grup tujuan terlebih dahulu di Pengaturan', 'error');
       onGoToWahaSettings();
       return;
     }
@@ -1368,7 +1389,9 @@ export function ReportsTab({
             <span className="truncate">
               Grup:{' '}
               <strong className="text-[#0F291E]">
-                {wahaGroup.groupName || wahaGroup.groupId || 'Belum dipilih'}
+                {wahaConfigured
+                  ? wahaGroup.groupName || wahaGroup.groupId || 'Belum dipilih'
+                  : 'Belum terhubung'}
               </strong>
             </span>
             <button
@@ -1376,7 +1399,7 @@ export function ReportsTab({
               onClick={onGoToWahaSettings}
               className="shrink-0 font-semibold text-emerald-700 hover:underline"
             >
-              Atur WAHA
+              Atur Notif WA
             </button>
           </div>
 
@@ -1502,7 +1525,7 @@ export function ReportsTab({
 
           {!wahaConfigured && (
             <p className="mt-2.5 text-[11px] text-amber-700 sm:text-xs">
-              Mode lokal: `WAHA_BASE_URL` belum diisi di `.env`. Anda tetap bisa mengunduh PNG atau menyalin teks di atas.
+              Notif WA belum aktif di server. Anda tetap dapat mengunduh PNG atau menyalin teks di atas.
             </p>
           )}
         </div>

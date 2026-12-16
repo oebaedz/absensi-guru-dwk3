@@ -68,11 +68,12 @@ export async function getAuthStatus(): Promise<{ pinEnabled: boolean; hasPin: bo
   };
 }
 
-export function createSessionToken(): string {
+export function createSessionToken(remember = true): string {
+  const ttlMs = remember ? 1000 * 60 * 60 * 24 * 30 : 1000 * 60 * 60 * 12;
   const payload = Buffer.from(
     JSON.stringify({
       role: 'admin',
-      exp: Date.now() + 1000 * 60 * 60 * 24 * 30, // 30 days
+      exp: Date.now() + ttlMs,
       nonce: crypto.randomBytes(8).toString('hex'),
     })
   ).toString('base64url');

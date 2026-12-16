@@ -68,11 +68,12 @@ app.post('/api/auth/login', async (req, res) => {
       return;
     }
     const pin = typeof req.body?.pin === 'string' ? req.body.pin : '';
+    const remember = req.body?.remember !== false;
     if (!pin || !verifyPinHash(pin, cfg.pinHash)) {
       res.status(401).json({ error: 'PIN Admin tidak valid.' });
       return;
     }
-    const token = createSessionToken();
+    const token = createSessionToken(remember);
     res.json({ pinEnabled: true, token });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal login PIN' });
@@ -340,9 +341,12 @@ app.post('/api/import-csv', requireAuth, async (req, res) => {
   }
 });
 
-// WAHA VPS Proxy Routes
+// Notif WA (WAHA) Proxy Routes
 app.get('/api/waha/status', requireAuth, async (_req, res) => {
   const status = await getWahaStatus();
+  if (!status.configured || status.status !== 'WORKING') {
+    await updateSettingKey('waha', { groupId: '', groupName: '' }).catch(() => {});
+  }
   res.json(status);
 });
 
@@ -351,16 +355,17 @@ app.post('/api/waha/start', requireAuth, async (_req, res) => {
     const status = await startWahaSession();
     res.json(status);
   } catch (err) {
-    res.status(502).json({ error: err instanceof Error ? err.message : 'Gagal memulai sesi WAHA' });
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Gagal memulai koneksi Notif WA' });
   }
 });
 
 app.post('/api/waha/logout', requireAuth, async (_req, res) => {
   try {
     const status = await logoutWahaSession();
+    await updateSettingKey('waha', { groupId: '', groupName: '' }).catch(() => {});
     res.json(status);
   } catch (err) {
-    res.status(502).json({ error: err instanceof Error ? err.message : 'Gagal logout sesi WAHA' });
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Gagal memutuskan koneksi Notif WA' });
   }
 });
 
@@ -369,7 +374,7 @@ app.get('/api/waha/qr', requireAuth, async (_req, res) => {
     const qr = await getWahaQr();
     res.json(qr);
   } catch (err) {
-    res.status(502).json({ error: err instanceof Error ? err.message : 'Gagal memuat QR WAHA' });
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Gagal memuat QR Notif WA' });
   }
 });
 
@@ -378,7 +383,7 @@ app.get('/api/waha/groups', requireAuth, async (_req, res) => {
     const groups = await getWahaGroups();
     res.json({ groups });
   } catch (err) {
-    res.status(502).json({ error: err instanceof Error ? err.message : 'Gagal memuat daftar grup WAHA' });
+    res.status(502).json({ error: err instanceof Error ? err.message : 'Gagal memuat daftar grup WhatsApp' });
   }
 });
 

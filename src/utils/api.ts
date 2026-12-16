@@ -18,7 +18,11 @@ const TOKEN_STORAGE_KEY = 'gbg_admin_token';
 
 function readStoredToken(): string | null {
   try {
-    return typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_STORAGE_KEY) : null;
+    if (typeof window === 'undefined') return null;
+    return (
+      window.localStorage.getItem(TOKEN_STORAGE_KEY) ||
+      window.sessionStorage.getItem(TOKEN_STORAGE_KEY)
+    );
   } catch {
     return null;
   }
@@ -27,12 +31,22 @@ function readStoredToken(): string | null {
 let authToken: string | null = readStoredToken();
 let unauthorizedHandler: (() => void) | null = null;
 
-export function setAuthToken(token: string | null): void {
+export function setAuthToken(token: string | null, remember = true): void {
   authToken = token;
   try {
     if (typeof window !== 'undefined') {
-      if (token) window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-      else window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      if (token) {
+        if (remember) {
+          window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+          window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+        } else {
+          window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+          window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+        }
+      } else {
+        window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+        window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      }
     }
   } catch {
     // ignore storage errors
@@ -76,10 +90,10 @@ export const api = {
       authenticated: boolean;
       institution?: InstitutionSettings;
     }>('/api/auth/status'),
-  authLogin: (pin: string) =>
+  authLogin: (pin: string, remember = true) =>
     apiRequest<{ pinEnabled: boolean; token: string | null }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ pin }),
+      body: JSON.stringify({ pin, remember }),
     }),
   updatePinSettings: (enabled: boolean, newPin?: string) =>
     apiRequest<{ ok: boolean; pinEnabled: boolean; hasPin: boolean; token: string | null }>(
